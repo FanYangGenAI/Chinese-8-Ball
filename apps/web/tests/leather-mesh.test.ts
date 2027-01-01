@@ -1,8 +1,14 @@
-import { resolveRuntimeConfig } from "@chinese-8-ball/geometry";
+import {
+  POCKET_IDS,
+  pocketProfileById,
+  resolveRuntimeConfig,
+} from "@chinese-8-ball/geometry";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import {
-  createQuarterPocketTable,
+  createPocketTable,
+  extractCushionNosePaths,
+  extractedJawNosesMatchContour,
   measurePocketLeatherMeshes,
 } from "../src/scene/pocket-mesh";
 
@@ -20,7 +26,7 @@ function dummyMaterials() {
 describe("leather mesh size", () => {
   it("keeps the beveled leather on the frozen contour and rail height", () => {
     const runtime = resolveRuntimeConfig({});
-    const root = createQuarterPocketTable(runtime, dummyMaterials());
+    const root = createPocketTable(runtime, dummyMaterials());
     const metrics = measurePocketLeatherMeshes(root, runtime);
 
     expect(metrics.cornerInnerRadiusMm).toBeGreaterThan(47.6);
@@ -30,5 +36,20 @@ describe("leather mesh size", () => {
     expect(metrics.sideCapTopMm).toBeCloseTo(metrics.sideCapExpectedTopMm, 1);
     expect(metrics.sideCapBottomMm).toBeCloseTo(metrics.sideCapExpectedBottomMm, 1);
     expect(metrics.leatherDegenerateTriangles).toBe(0);
+  });
+
+  it("matches rendered jaw noses to collision contours for every pocket", () => {
+    const runtime = resolveRuntimeConfig({});
+    const root = createPocketTable(runtime, dummyMaterials());
+    const nosePaths = extractCushionNosePaths(root);
+    expect(nosePaths).toHaveLength(6);
+    for (const pocketId of POCKET_IDS) {
+      const report = extractedJawNosesMatchContour(
+        nosePaths,
+        pocketProfileById(pocketId, runtime.table),
+      );
+      expect(report.checked).toBeGreaterThan(8);
+      expect(report.unmatched).toBe(0);
+    }
   });
 });

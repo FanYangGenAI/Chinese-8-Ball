@@ -3,9 +3,11 @@ import {
   cushionLoftOffset,
   offsetContourByNormal,
   offsetContourByNormalTapered,
+  fullClothOutline,
+  fullCushionNosePaths,
+  fullRailOutlines,
   pocketProfileById,
-  quarterCushionNosePaths,
-  quarterRailOutlines,
+  pocketProfiles,
   visualLeatherCapRing,
   type PocketProfile,
   type RuntimeConfig,
@@ -26,31 +28,33 @@ type ProfilePoint = { u: number; v: number };
 const CLOTH_WRAP_MM = 11;
 const LEATHER_THICKNESS_MM = 7;
 
-export function createQuarterPocketTable(
+export function createPocketTable(
   runtime: RuntimeConfig,
   materials: PocketMeshMaterials,
 ): THREE.Group {
   const root = new THREE.Group();
-  root.name = "pocket-quarter";
+  root.name = "pocket-table";
   const clothZ = runtime.table.clothFromFloorMm;
   const railHeight = Math.max(
     runtime.table.cushionTopFromFloorMm - clothZ,
     runtime.table.cushionNoseFallbackMm,
   );
-  const corner = pocketProfileById("top-right", runtime.table);
-  const side = pocketProfileById("top-side", runtime.table);
-  const xMin = side.slateContour[side.slateContour.length - 1].x - 140;
-
-  const bedShape = quarterClothShape(runtime, corner, side, xMin);
+  const profiles = pocketProfiles(runtime.table);
+  const bedShape = shapeFrom(fullClothOutline(runtime.table));
   root.add(createCutBed(materials, clothZ, bedShape));
-  root.add(createClothWrap(corner, clothZ, materials.cloth));
-  root.add(createClothWrap(side, clothZ, materials.cloth));
-  root.add(createPocketLiner(corner, clothZ, materials.slate));
-  root.add(createPocketLiner(side, clothZ, materials.slate));
   root.add(createSupport(materials, clothZ, bedShape));
 
+  for (const profile of profiles) {
+    const wrap = createClothWrap(profile, clothZ, materials.cloth);
+    wrap.name = `${profile.id}-cloth-wrap`;
+    root.add(wrap);
+    const liner = createPocketLiner(profile, clothZ, materials.slate);
+    liner.name = `${profile.id}-liner`;
+    root.add(liner);
+  }
+
   const cushionProfile = sampleCushionProfile(railHeight);
-  for (const rail of quarterCushionNosePaths(runtime.table, xMin)) {
+  for (const rail of fullCushionNosePaths(runtime.table)) {
     const mesh = sweepProfile(
       rail.path,
       cushionProfile,
@@ -64,102 +68,66 @@ export function createQuarterPocketTable(
     mesh.userData.profileStride = cushionProfile.length;
     root.add(mesh);
   }
-  const railOutlines = quarterRailOutlines(runtime.table, corner, side, xMin);
-  const longWood = createWoodRails(
-    materials.wood,
-    clothZ,
-    railHeight,
-    shapeFrom(railOutlines.longRail),
-    "y",
-  );
-  longWood.name = "wood-rails";
-  root.add(longWood);
-  const shortWood = createWoodRails(
-    materials.wood,
-    clothZ,
-    railHeight,
-    shapeFrom(railOutlines.shortRail),
-    "x",
-  );
-  shortWood.name = "wood-rails";
-  root.add(shortWood);
-  const sideCap = createLeatherCap(
-    materials.leather,
-    clothZ,
-    railHeight,
-    localLeatherShape(side),
-    side.leatherCapRing,
-  );
-  sideCap.name = "side-leather-cap";
-  root.add(sideCap);
-  const cornerRing = visualLeatherCapRing(corner);
-  const cornerCap = createCornerLeatherBody(
-    materials.leather,
-    clothZ,
-    railHeight,
-    cornerRing,
-  );
-  cornerCap.name = "corner-leather-cap";
-  root.add(cornerCap);
-  const cornerWall = createLeatherWall(corner, clothZ, railHeight, materials.leather);
-  cornerWall.name = "corner-leather-wall";
-  root.add(cornerWall);
-  const sideWall = createLeatherWall(side, clothZ, railHeight, materials.leather);
-  sideWall.name = "side-leather-wall";
-  root.add(sideWall);
-  root.add(createCornerThroatCloth(corner, clothZ, railHeight, materials.cloth));
-  const longJawIndex =
-    Math.hypot(
-      corner.jawArcs[0][0].x - corner.leatherContour[0].x,
-      corner.jawArcs[0][0].y - corner.leatherContour[0].y,
-    ) <=
-    Math.hypot(
-      corner.jawArcs[1][0].x - corner.leatherContour[0].x,
-      corner.jawArcs[1][0].y - corner.leatherContour[0].y,
-    )
-      ? 0
-      : 1;
-  const shortJawIndex = longJawIndex === 0 ? 1 : 0;
-  const longReach = nearestContourIndex(
-    corner.jawArcs[longJawIndex][corner.jawArcs[longJawIndex].length - 1],
-    corner.leatherContour,
-  );
-  const shortReach = nearestContourIndex(
-    corner.jawArcs[shortJawIndex][corner.jawArcs[shortJawIndex].length - 1],
-    corner.leatherContour,
-  );
-  root.add(
-    createJawWrap(
-      corner.jawArcs[longJawIndex],
-      corner.leatherContour.slice(0, Math.min(corner.leatherContour.length, longReach + 10)),
+
+  for (const rail of fullRailOutlines(runtime.table)) {
+    const wood = createWoodRails(
+      materials.wood,
       clothZ,
       railHeight,
-      materials.cloth,
-    ),
-  );
-  root.add(
-    createJawWrap(
-      corner.jawArcs[shortJawIndex],
-      corner.leatherContour.slice(Math.max(0, shortReach - 9)),
-      clothZ,
-      railHeight,
-      materials.cloth,
-    ),
-  );
-  const cornerNet = createPocketNet(corner, clothZ, runtime.table.netExitDiameterMm, materials.net);
-  cornerNet.name = "pocket-net";
-  const sideNet = createPocketNet(side, clothZ, runtime.table.netExitDiameterMm, materials.net);
-  sideNet.name = "pocket-net";
-  root.add(cornerNet);
-  root.add(sideNet);
-  const cornerShade = createContactShade(corner, clothZ);
-  cornerShade.name = "contact-shade";
-  const sideShade = createContactShade(side, clothZ);
-  sideShade.name = "contact-shade";
-  root.add(cornerShade);
-  root.add(sideShade);
-  assertQuarterMeshIntegrity(root);
+      shapeFrom(rail.points),
+      rail.grainAxis,
+    );
+    wood.name = "wood-rails";
+    wood.userData.railId = rail.id;
+    root.add(wood);
+  }
+
+  for (const profile of profiles) {
+    if (profile.kind === "corner") {
+      const cornerCap = createCornerLeatherBody(
+        materials.leather,
+        clothZ,
+        railHeight,
+        visualLeatherCapRing(profile),
+      );
+      cornerCap.name = `${profile.id}-leather-cap`;
+      root.add(cornerCap);
+      const cornerWall = createLeatherWall(profile, clothZ, railHeight, materials.leather);
+      cornerWall.name = `${profile.id}-leather-wall`;
+      root.add(cornerWall);
+      root.add(createCornerThroatCloth(profile, clothZ, railHeight, materials.cloth));
+      addCornerJawWraps(root, profile, clothZ, railHeight, materials.cloth);
+    } else {
+      const sideCap = createLeatherCap(
+        materials.leather,
+        clothZ,
+        railHeight,
+        localLeatherShape(profile),
+        profile.leatherCapRing,
+      );
+      sideCap.name = `${profile.id}-leather-cap`;
+      root.add(sideCap);
+      const sideWall = createLeatherWall(profile, clothZ, railHeight, materials.leather);
+      sideWall.name = `${profile.id}-leather-wall`;
+      root.add(sideWall);
+    }
+    const net = createPocketNet(profile, clothZ, runtime.table.netExitDiameterMm, materials.net);
+    net.name = "pocket-net";
+    root.add(net);
+    const shade = createContactShade(profile, clothZ);
+    shade.name = "contact-shade";
+    root.add(shade);
+  }
+
+  assertMeshIntegrity(root);
   return root;
+}
+
+export function createQuarterPocketTable(
+  runtime: RuntimeConfig,
+  materials: PocketMeshMaterials,
+): THREE.Group {
+  return createPocketTable(runtime, materials);
 }
 
 export type LeatherMeshMetrics = {
@@ -199,8 +167,8 @@ export function measurePocketLeatherMeshes(
           runtime.table.cornerLeatherRadiusMm,
       ) < 0.4,
   );
-  const cornerMesh = namedMesh(root, "corner-leather-cap");
-  const sideMesh = namedMesh(root, "side-leather-cap");
+  const cornerMesh = namedMesh(root, "top-right-leather-cap");
+  const sideMesh = namedMesh(root, "top-side-leather-cap");
   const cornerBox = worldBox(cornerMesh);
   const sideBox = worldBox(sideMesh);
   return {
@@ -316,7 +284,54 @@ export function inspectMeshIntegrity(geometry: THREE.BufferGeometry): {
   return { degenerateTriangles, invalidNormals, nonFiniteVertices };
 }
 
-function assertQuarterMeshIntegrity(root: THREE.Object3D): void {
+function addCornerJawWraps(
+  root: THREE.Group,
+  corner: PocketProfile,
+  clothZ: number,
+  railHeight: number,
+  material: THREE.Material,
+): void {
+  const longJawIndex =
+    Math.hypot(
+      corner.jawArcs[0][0].x - corner.leatherContour[0].x,
+      corner.jawArcs[0][0].y - corner.leatherContour[0].y,
+    ) <=
+    Math.hypot(
+      corner.jawArcs[1][0].x - corner.leatherContour[0].x,
+      corner.jawArcs[1][0].y - corner.leatherContour[0].y,
+    )
+      ? 0
+      : 1;
+  const shortJawIndex = longJawIndex === 0 ? 1 : 0;
+  const longReach = nearestContourIndex(
+    corner.jawArcs[longJawIndex][corner.jawArcs[longJawIndex].length - 1],
+    corner.leatherContour,
+  );
+  const shortReach = nearestContourIndex(
+    corner.jawArcs[shortJawIndex][corner.jawArcs[shortJawIndex].length - 1],
+    corner.leatherContour,
+  );
+  root.add(
+    createJawWrap(
+      corner.jawArcs[longJawIndex],
+      corner.leatherContour.slice(0, Math.min(corner.leatherContour.length, longReach + 10)),
+      clothZ,
+      railHeight,
+      material,
+    ),
+  );
+  root.add(
+    createJawWrap(
+      corner.jawArcs[shortJawIndex],
+      corner.leatherContour.slice(Math.max(0, shortReach - 9)),
+      clothZ,
+      railHeight,
+      material,
+    ),
+  );
+}
+
+function assertMeshIntegrity(root: THREE.Object3D): void {
   root.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) {
       return;
@@ -394,37 +409,6 @@ function createSupport(
   mesh.receiveShadow = true;
   mesh.castShadow = true;
   return mesh;
-}
-
-function quarterClothShape(
-  runtime: RuntimeConfig,
-  corner: PocketProfile,
-  side: PocketProfile,
-  xMin: number,
-): THREE.Shape {
-  const a = runtime.table.halfLengthMm;
-  const b = runtime.table.halfWidthMm;
-  // Keep the cloth bed under both the short and long rail cushions.
-  const underlapMm = 12;
-  const cornerStart = corner.slateContour[0];
-  const cornerEnd = corner.slateContour[corner.slateContour.length - 1];
-  const sideStart = side.slateContour[0];
-  const sideEnd = side.slateContour[side.slateContour.length - 1];
-  const points: Vec2[] = [
-    { x: xMin - underlapMm, y: -underlapMm },
-    { x: a + underlapMm, y: -underlapMm },
-    { x: a + underlapMm, y: cornerStart.y },
-  ];
-  appendPoints(points, corner.slateContour);
-  appendPoints(points, [{ x: cornerEnd.x, y: b + underlapMm }]);
-  appendPoints(points, linePoints({ x: cornerEnd.x, y: b + underlapMm }, { x: sideStart.x, y: b + underlapMm }, 20));
-  appendPoints(points, [sideStart]);
-  appendPoints(points, side.slateContour);
-  appendPoints(points, [
-    { x: sideEnd.x, y: b + underlapMm },
-    { x: xMin - underlapMm, y: b + underlapMm },
-  ]);
-  return shapeFrom(points);
 }
 
 function localLeatherShape(profile: PocketProfile): THREE.Shape {
@@ -1144,18 +1128,6 @@ function shapeFrom(points: Vec2[]): THREE.Shape {
   }
   shape.closePath();
   return shape;
-}
-
-function linePoints(start: Vec2, end: Vec2, steps: number): Vec2[] {
-  const points: Vec2[] = [];
-  for (let i = 0; i <= steps; i += 1) {
-    const t = i / steps;
-    points.push({
-      x: start.x + (end.x - start.x) * t,
-      y: start.y + (end.y - start.y) * t,
-    });
-  }
-  return points;
 }
 
 function appendPoints(target: Vec2[], points: readonly Vec2[]): void {

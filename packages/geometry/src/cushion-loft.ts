@@ -48,6 +48,24 @@ export function sweepJawsForProfile(profile: PocketProfile): CushionSweepJaw[] {
   ];
 }
 
+export function fullCushionNosePaths(table: TableConfig): CushionNosePath[] {
+  const topRight = pocketProfileById("top-right", table);
+  const topLeft = pocketProfileById("top-left", table);
+  const bottomRight = pocketProfileById("bottom-right", table);
+  const bottomLeft = pocketProfileById("bottom-left", table);
+  const topSide = pocketProfileById("top-side", table);
+  const bottomSide = pocketProfileById("bottom-side", table);
+
+  return [
+    longCushion(topLeft, topSide, { x: 0, y: 1 }),
+    longCushion(topSide, topRight, { x: 0, y: 1 }),
+    longCushion(bottomLeft, bottomSide, { x: 0, y: -1 }),
+    longCushion(bottomSide, bottomRight, { x: 0, y: -1 }),
+    shortCushion(bottomLeft, topLeft, { x: -1, y: 0 }),
+    shortCushion(bottomRight, topRight, { x: 1, y: 0 }),
+  ];
+}
+
 export function quarterCushionNosePaths(
   table: TableConfig,
   xMin: number,
@@ -138,6 +156,39 @@ export function pointLiesOnContour(
   return contour.some(
     (candidate) => Math.hypot(candidate.x - point.x, candidate.y - point.y) <= toleranceMm,
   );
+}
+
+function longCushion(
+  left: PocketProfile,
+  right: PocketProfile,
+  outward: Vec2,
+): CushionNosePath {
+  const path: Vec2[] = [];
+  const leftJaw = left.kind === "side" ? left.jawArcs[1] : left.jawArcs[0];
+  const rightJaw = right.kind === "side" ? right.jawArcs[0] : right.jawArcs[0];
+  appendPoints(path, [...leftJaw].reverse());
+  appendPoints(
+    path,
+    linePoints(
+      left.kind === "side" ? left.tangentPoints[1] : left.tangentPoints[0],
+      right.kind === "side" ? right.tangentPoints[0] : right.tangentPoints[0],
+      32,
+    ),
+  );
+  appendPoints(path, rightJaw);
+  return { path, outward };
+}
+
+function shortCushion(
+  bottom: PocketProfile,
+  top: PocketProfile,
+  outward: Vec2,
+): CushionNosePath {
+  const path: Vec2[] = [];
+  appendPoints(path, [...bottom.jawArcs[1]].reverse());
+  appendPoints(path, linePoints(bottom.tangentPoints[1], top.tangentPoints[1], 24));
+  appendPoints(path, top.jawArcs[1]);
+  return { path, outward };
 }
 
 function linePoints(start: Vec2, end: Vec2, steps: number): Vec2[] {

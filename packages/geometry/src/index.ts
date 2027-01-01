@@ -89,6 +89,7 @@ export {
   cushionLoftOffset,
   cushionSectionDepthMm,
   pointLiesOnContour,
+  fullCushionNosePaths,
   quarterCushionNosePaths,
   sampleCushionLoftSections,
   scaleCushionU,
@@ -116,12 +117,14 @@ export {
   pocketProfileById,
   pocketProfiles,
   pointInPolygon,
+  fullClothOutline,
+  fullRailOutlines,
   quarterRailOutlines,
   renderNoseMatchesJawContour,
   sampleArc,
   visualLeatherCapRing,
 } from "./pocket-profile.js";
-export type { CurveSource, PocketJawTemplate, PocketProfile } from "./pocket-profile.js";
+export type { CurveSource, FullRailOutline, PocketJawTemplate, PocketProfile } from "./pocket-profile.js";
 export type { PocketGeometry, PocketId, PocketKind } from "./pockets.js";
 export {
   DEFAULT_TABLE,

@@ -1,6 +1,6 @@
 import { type RuntimeConfig } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
-import { createQuarterPocketTable } from "./pocket-mesh";
+import { createPocketTable } from "./pocket-mesh";
 
 export type FurnitureMaterials = {
   cloth: THREE.Material;
@@ -103,7 +103,7 @@ export function disposeFurnitureMaterials(): void {
 }
 
 export function createJoyFurniture(runtime: RuntimeConfig): THREE.Group {
-  return createQuarterPocketTable(runtime, getFurnitureMaterials());
+  return createPocketTable(runtime, getFurnitureMaterials());
 }
 
 function paintCloth(): THREE.CanvasTexture {

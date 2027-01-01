@@ -1,4 +1,4 @@
-import { pocketProfileById, type RuntimeConfig } from "@chinese-8-ball/geometry";
+import { POCKET_IDS, pocketProfileById, type RuntimeConfig } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
 import { createTableMaterials, type TableMaterials } from "./materials";
 import { createJoyFurniture, disposeFurnitureMaterials } from "./joy-furniture";
@@ -44,15 +44,15 @@ export function createTableScene(
   scene.up.set(0, 0, 1);
 
   const hemi = new THREE.HemisphereLight("#fff3dc", "#4a4036", 0.62);
-  const lamp = new THREE.RectAreaLight("#fff1d8", 3.3, 1900, 980);
-  lamp.position.set(420, 280, runtime.table.clothFromFloorMm + 1480);
-  lamp.lookAt(420, 280, runtime.table.clothFromFloorMm);
+  const lamp = new THREE.RectAreaLight("#fff1d8", 3.05, 2460, 1280);
+  lamp.position.set(0, 0, runtime.table.clothFromFloorMm + 1480);
+  lamp.lookAt(0, 0, runtime.table.clothFromFloorMm);
   const orthoKey = new THREE.DirectionalLight("#ffe8d2", 0.92);
-  orthoKey.position.set(420, 280, runtime.table.clothFromFloorMm + 2400);
-  orthoKey.target.position.set(420, 280, runtime.table.clothFromFloorMm);
+  orthoKey.position.set(0, 0, runtime.table.clothFromFloorMm + 2400);
+  orthoKey.target.position.set(0, 0, runtime.table.clothFromFloorMm);
   orthoKey.visible = false;
-  const key = new THREE.DirectionalLight("#fff4e4", 0.46);
-  key.position.set(180, -80, 2600);
+  const key = new THREE.DirectionalLight("#fff4e4", 0.38);
+  key.position.set(220, -160, 2600);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.radius = 8;
@@ -64,37 +64,16 @@ export function createTableScene(
   key.shadow.camera.right = 2200;
   key.shadow.camera.top = 2200;
   key.shadow.camera.bottom = -2200;
-  const fill = new THREE.DirectionalLight("#e7eef8", 0.18);
-  fill.position.set(900, 700, 1400);
-  const sideFill = new THREE.DirectionalLight("#ffe4cc", 0.34);
-  sideFill.position.set(1680, -260, 980);
-  const innerFill = new THREE.DirectionalLight("#ffdcc8", 1.15);
-  innerFill.position.set(640, 40, runtime.table.clothFromFloorMm + 360);
-  innerFill.target.position.set(640, 760, runtime.table.clothFromFloorMm + 18);
-  const innerFillShort = new THREE.DirectionalLight("#ffdcc8", 0.95);
-  innerFillShort.position.set(860, 280, runtime.table.clothFromFloorMm + 340);
-  innerFillShort.target.position.set(1360, 280, runtime.table.clothFromFloorMm + 18);
-  const tableFill = new THREE.PointLight("#ffe2cc", 18, 2200, 1.6);
-  tableFill.position.set(860, 360, runtime.table.clothFromFloorMm + 260);
-  scene.add(
-    hemi,
-    lamp,
-    orthoKey,
-    orthoKey.target,
-    key,
-    fill,
-    sideFill,
-    innerFill,
-    innerFill.target,
-    innerFillShort,
-    innerFillShort.target,
-    tableFill,
-  );
+  const fill = new THREE.DirectionalLight("#e7eef8", 0.16);
+  fill.position.set(-980, -760, 1500);
+  const oppositeFill = new THREE.DirectionalLight("#ffe8d6", 0.14);
+  oppositeFill.position.set(980, 760, 1500);
+  scene.add(hemi, lamp, orthoKey, orthoKey.target, key, fill, oppositeFill);
 
   const materials = createTableMaterials();
   const root = new THREE.Group();
   scene.add(root);
-  let overlayFocus: OverlayFocus = "corner";
+  let overlayFocus: OverlayFocus = "top-right";
   let currentRuntime = runtime;
   let furniture = new THREE.Group();
   let overlay = createPocketDebugOverlay(currentRuntime, overlayFocus);
@@ -120,7 +99,7 @@ export function createTableScene(
     furniture = createJoyFurniture(next);
     root.add(furniture);
     const nosePaths = extractCushionNosePaths(furniture);
-    for (const pocketId of ["top-right", "top-side"] as const) {
+    for (const pocketId of POCKET_IDS) {
       const report = extractedJawNosesMatchContour(
         nosePaths,
         pocketProfileById(pocketId, next.table),

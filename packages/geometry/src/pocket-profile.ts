@@ -679,6 +679,132 @@ export function quarterRailOutlines(
   return { longRail, shortRail };
 }
 
+export function fullClothOutline(table: TableConfig, underlapMm = 12): Vec2[] {
+  const a = table.halfLengthMm;
+  const b = table.halfWidthMm;
+  const u = underlapMm;
+  const topLeft = pocketProfileById("top-left", table);
+  const topRight = pocketProfileById("top-right", table);
+  const bottomRight = pocketProfileById("bottom-right", table);
+  const bottomLeft = pocketProfileById("bottom-left", table);
+  const topSide = pocketProfileById("top-side", table);
+  const bottomSide = pocketProfileById("bottom-side", table);
+  const tl = cornerSlateLips(topLeft);
+  const tr = cornerSlateLips(topRight);
+  const br = cornerSlateLips(bottomRight);
+  const bl = cornerSlateLips(bottomLeft);
+  const ts = sideSlateLips(topSide);
+  const bs = sideSlateLips(bottomSide);
+  const points: Vec2[] = [{ x: -a - u, y: bl.short.y }];
+  appendPoints(points, linePointsOpen({ x: -a - u, y: bl.short.y }, { x: -a - u, y: tl.short.y }, 16));
+  appendPoints(points, orientedContour(topLeft.slateContour, tl.short));
+  appendPoints(points, [{ x: tl.long.x, y: b + u }]);
+  appendPoints(points, linePointsOpen({ x: tl.long.x, y: b + u }, { x: ts.left.x, y: b + u }, 16));
+  appendPoints(points, [ts.left]);
+  appendPoints(points, orientedContour(topSide.slateContour, ts.left));
+  appendPoints(points, [{ x: ts.right.x, y: b + u }]);
+  appendPoints(points, linePointsOpen({ x: ts.right.x, y: b + u }, { x: tr.long.x, y: b + u }, 16));
+  appendPoints(points, [tr.long]);
+  appendPoints(points, orientedContour(topRight.slateContour, tr.long));
+  appendPoints(points, [{ x: a + u, y: tr.short.y }]);
+  appendPoints(points, linePointsOpen({ x: a + u, y: tr.short.y }, { x: a + u, y: br.short.y }, 16));
+  appendPoints(points, [br.short]);
+  appendPoints(points, orientedContour(bottomRight.slateContour, br.short));
+  appendPoints(points, [{ x: br.long.x, y: -b - u }]);
+  appendPoints(points, linePointsOpen({ x: br.long.x, y: -b - u }, { x: bs.right.x, y: -b - u }, 16));
+  appendPoints(points, [bs.right]);
+  appendPoints(points, orientedContour(bottomSide.slateContour, bs.right));
+  appendPoints(points, [{ x: bs.left.x, y: -b - u }]);
+  appendPoints(points, linePointsOpen({ x: bs.left.x, y: -b - u }, { x: bl.long.x, y: -b - u }, 16));
+  appendPoints(points, [bl.long]);
+  appendPoints(points, orientedContour(bottomLeft.slateContour, bl.long));
+  appendPoints(points, [{ x: -a - u, y: bl.short.y }]);
+  return points;
+}
+
+export type FullRailOutline = {
+  id: string;
+  grainAxis: "x" | "y";
+  points: Vec2[];
+};
+
+export function fullRailOutlines(table: TableConfig): FullRailOutline[] {
+  const railX = Math.max((table.outerLengthMm - table.lengthMm) / 2, 80);
+  const railY = Math.max((table.outerWidthMm - table.widthMm) / 2, 80);
+  const innerX = table.halfLengthMm + CUSHION_DEPTH_MM;
+  const innerY = table.halfWidthMm + CUSHION_DEPTH_MM;
+  const outerX = table.halfLengthMm + railX;
+  const outerY = table.halfWidthMm + railY;
+  const topRight = pocketProfileById("top-right", table);
+  const topLeft = pocketProfileById("top-left", table);
+  const bottomRight = pocketProfileById("bottom-right", table);
+  const bottomLeft = pocketProfileById("bottom-left", table);
+  const topSide = pocketProfileById("top-side", table);
+  const bottomSide = pocketProfileById("bottom-side", table);
+  return [
+    {
+      id: "long-top-left",
+      grainAxis: "x",
+      points: longRailPiece(table, topLeft, topSide, "left", innerY, outerY),
+    },
+    {
+      id: "long-top-right",
+      grainAxis: "x",
+      points: longRailPiece(table, topRight, topSide, "right", innerY, outerY),
+    },
+    {
+      id: "long-bottom-left",
+      grainAxis: "x",
+      points: longRailPiece(table, bottomLeft, bottomSide, "left", -innerY, -outerY),
+    },
+    {
+      id: "long-bottom-right",
+      grainAxis: "x",
+      points: longRailPiece(table, bottomRight, bottomSide, "right", -innerY, -outerY),
+    },
+    {
+      id: "short-left",
+      grainAxis: "y",
+      points: shortRailPiece(bottomLeft, topLeft, -innerX, -outerX),
+    },
+    {
+      id: "short-right",
+      grainAxis: "y",
+      points: shortRailPiece(bottomRight, topRight, innerX, outerX),
+    },
+    {
+      id: "side-top",
+      grainAxis: "x",
+      points: sideRailPiece(topSide, outerY),
+    },
+    {
+      id: "side-bottom",
+      grainAxis: "x",
+      points: sideRailPiece(bottomSide, -outerY),
+    },
+    {
+      id: "corner-top-right",
+      grainAxis: "x",
+      points: cornerRailPiece(topRight, outerX, outerY),
+    },
+    {
+      id: "corner-top-left",
+      grainAxis: "x",
+      points: cornerRailPiece(topLeft, -outerX, outerY),
+    },
+    {
+      id: "corner-bottom-right",
+      grainAxis: "x",
+      points: cornerRailPiece(bottomRight, outerX, -outerY),
+    },
+    {
+      id: "corner-bottom-left",
+      grainAxis: "x",
+      points: cornerRailPiece(bottomLeft, -outerX, -outerY),
+    },
+  ];
+}
+
 export function pointInPolygon(point: Vec2, polygon: readonly Vec2[]): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
@@ -703,6 +829,117 @@ function linePointsOpen(start: Vec2, end: Vec2, steps: number): Vec2[] {
       y: start.y + (end.y - start.y) * t,
     });
   }
+  return points;
+}
+
+function cornerSlateLips(profile: PocketProfile): { short: Vec2; long: Vec2 } {
+  const start = profile.slateContour[0];
+  const end = profile.slateContour[profile.slateContour.length - 1];
+  return Math.abs(start.x) >= Math.abs(end.x)
+    ? { short: start, long: end }
+    : { short: end, long: start };
+}
+
+function sideSlateLips(profile: PocketProfile): { left: Vec2; right: Vec2 } {
+  const start = profile.slateContour[0];
+  const end = profile.slateContour[profile.slateContour.length - 1];
+  return start.x <= end.x ? { left: start, right: end } : { left: end, right: start };
+}
+
+function orientedContour(contour: readonly Vec2[], start: Vec2): Vec2[] {
+  const first = contour[0];
+  const last = contour[contour.length - 1];
+  const startAtFirst =
+    Math.hypot(first.x - start.x, first.y - start.y) <=
+    Math.hypot(last.x - start.x, last.y - start.y);
+  return startAtFirst ? [...contour] : [...contour].reverse();
+}
+
+function longRailPiece(
+  _table: TableConfig,
+  corner: PocketProfile,
+  side: PocketProfile,
+  cornerSide: "left" | "right",
+  innerY: number,
+  outerY: number,
+): Vec2[] {
+  const longSeam = corner.leatherSeams[1];
+  const sideSeam = cornerSide === "right" ? side.leatherSeams[0] : side.leatherSeams[1];
+  const points: Vec2[] = [];
+  if (cornerSide === "right") {
+    appendPoints(points, [
+      { x: sideSeam[0].x, y: innerY },
+      longSeam[0],
+      longSeam[1],
+      { x: longSeam[1].x, y: outerY },
+      { x: sideSeam[1].x, y: outerY },
+      sideSeam[1],
+      sideSeam[0],
+    ]);
+  } else {
+    appendPoints(points, [
+      longSeam[0],
+      longSeam[1],
+      { x: longSeam[1].x, y: outerY },
+      { x: sideSeam[1].x, y: outerY },
+      sideSeam[1],
+      sideSeam[0],
+      { x: sideSeam[0].x, y: innerY },
+    ]);
+  }
+  return points;
+}
+
+function sideRailPiece(side: PocketProfile, outerY: number): Vec2[] {
+  const leftSeam = side.leatherSeams[1];
+  const rightSeam = side.leatherSeams[0];
+  const points: Vec2[] = [];
+  appendPoints(points, [leftSeam[0]]);
+  appendPoints(points, orientedContour(side.leatherContour, leftSeam[0]));
+  appendPoints(points, [
+    rightSeam[0],
+    rightSeam[1],
+    { x: rightSeam[1].x, y: outerY },
+    { x: leftSeam[1].x, y: outerY },
+    leftSeam[1],
+  ]);
+  return points;
+}
+
+function cornerRailPiece(corner: PocketProfile, outerX: number, outerY: number): Vec2[] {
+  const shortSeam = corner.leatherSeams[0];
+  const longSeam = corner.leatherSeams[1];
+  const points: Vec2[] = [];
+  appendPoints(points, [shortSeam[1]]);
+  appendPoints(points, orientedContour(corner.leatherOuterContour, shortSeam[1]));
+  appendPoints(points, [
+    longSeam[1],
+    { x: longSeam[1].x, y: outerY },
+    { x: outerX, y: outerY },
+    { x: outerX, y: shortSeam[1].y },
+  ]);
+  return points;
+}
+
+function shortRailPiece(
+  bottom: PocketProfile,
+  top: PocketProfile,
+  innerX: number,
+  outerX: number,
+): Vec2[] {
+  const bottomSeam = bottom.leatherSeams[0];
+  const topSeam = top.leatherSeams[0];
+  const points: Vec2[] = [];
+  appendPoints(points, [
+    { x: innerX, y: bottomSeam[0].y },
+    { x: innerX, y: topSeam[0].y },
+    topSeam[0],
+    topSeam[1],
+    { x: outerX, y: topSeam[1].y },
+    { x: outerX, y: bottomSeam[1].y },
+    bottomSeam[1],
+    bottomSeam[0],
+  ]);
   return points;
 }
 

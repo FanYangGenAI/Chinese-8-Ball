@@ -1,23 +1,34 @@
 import {
   cushionSegments,
   pocketProfileById,
+  type PocketId,
   type PocketProfile,
   type RuntimeConfig,
   type Vec2,
 } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
 
-export type OverlayFocus = "corner" | "side";
+export type OverlayFocus = PocketId | "corner" | "side";
+
+export function overlayPocketId(focus: OverlayFocus): PocketId {
+  if (focus === "corner") {
+    return "top-right";
+  }
+  if (focus === "side") {
+    return "top-side";
+  }
+  return focus;
+}
 
 export function createPocketDebugOverlay(
   runtime: RuntimeConfig,
-  focus: OverlayFocus = "corner",
+  focus: OverlayFocus = "top-right",
   renderNosePaths: Vec2[][] = [],
 ): THREE.Group {
   const root = new THREE.Group();
   root.name = "pocket-debug-overlay";
   const z = runtime.table.clothFromFloorMm + 18;
-  const profile = pocketProfileById(focus === "corner" ? "top-right" : "top-side", runtime.table);
+  const profile = pocketProfileById(overlayPocketId(focus), runtime.table);
 
   root.add(polyline(profile.jawContour, z, "#4de2ff"));
   root.add(polyline(profile.slateContour, z + 1, "#ff4fd8"));
@@ -39,7 +50,7 @@ export function createPocketDebugOverlay(
     root.add(circle(jaw.center, jaw.radiusMm, z + 0.5, "#ffe566"));
   }
 
-  const labels = overlayLabels(profile, focus);
+  const labels = overlayLabels(profile);
   for (const label of labels) {
     root.add(labelSprite(label.text, label.point, z + 8));
   }
@@ -48,32 +59,22 @@ export function createPocketDebugOverlay(
 
 function overlayLabels(
   profile: PocketProfile,
-  focus: OverlayFocus,
 ): Array<{ text: string; point: Vec2 }> {
   const clear = profile.narrowestClearWidthMm.toFixed(3);
-  if (focus === "corner") {
-    return [
-      { text: `nominal ${profile.mouthWidthMm} mm`, point: { x: 900, y: 430 } },
-      { text: `clear ${clear} mm`, point: { x: 900, y: 388 } },
-      { text: `jaw R${profile.jawRadiusMm}`, point: { x: 900, y: 346 } },
-      {
-        text: `slate R${profile.slateCutRadiusMm} D${profile.slateCutDepthMm}`,
-        point: { x: 900, y: 304 },
-      },
-      { text: "collision yellow", point: { x: 900, y: 262 } },
-      { text: "render white/green", point: { x: 900, y: 220 } },
-    ];
-  }
+  const origin = {
+    x: profile.openingCenter.x + profile.inwardNormal.x * 220,
+    y: profile.openingCenter.y + profile.inwardNormal.y * 220,
+  };
   return [
-    { text: `nominal ${profile.mouthWidthMm} mm`, point: { x: 150, y: 400 } },
-    { text: `clear ${clear} mm`, point: { x: 150, y: 358 } },
-    { text: `jaw R${profile.jawRadiusMm}`, point: { x: 150, y: 316 } },
+    { text: `nominal ${profile.mouthWidthMm} mm`, point: { x: origin.x, y: origin.y + 42 } },
+    { text: `clear ${clear} mm`, point: origin },
+    { text: `jaw R${profile.jawRadiusMm}`, point: { x: origin.x, y: origin.y - 42 } },
     {
       text: `slate R${profile.slateCutRadiusMm} D${profile.slateCutDepthMm}`,
-      point: { x: 150, y: 274 },
+      point: { x: origin.x, y: origin.y - 84 },
     },
-    { text: "collision yellow", point: { x: 150, y: 232 } },
-    { text: "render white/green", point: { x: 150, y: 190 } },
+    { text: "collision yellow", point: { x: origin.x, y: origin.y - 126 } },
+    { text: "render white/green", point: { x: origin.x, y: origin.y - 168 } },
   ];
 }
 
