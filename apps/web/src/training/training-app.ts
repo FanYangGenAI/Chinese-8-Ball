@@ -14,6 +14,7 @@ import {
   TOP_DOWN_PAN_STEP_MM,
   TOP_DOWN_ZOOM_STEP_MM,
   VIEW_YAW_STEP_DEG,
+  addressEyePosition,
   applyTrainingCamera,
   clampViewEyeHeight,
   currentEyePosition,
@@ -23,7 +24,6 @@ import {
   defaultLookPoint,
   enterTopDownView,
   evaluateAddress,
-  isDefaultTopDownView,
   leaveAddressToFree,
   lookToward,
   orbitViewYaw,
@@ -160,7 +160,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。ESC 回到当前视角的默认状态。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -242,11 +242,14 @@ export function startTrainingApp(): void {
     document.querySelector("#start-trial")?.addEventListener("click", startTrial);
     document.querySelector("#start-blind")?.addEventListener("click", startBlindTest);
     document.querySelector("#snap-address")?.addEventListener("click", () => {
-      if (!answering()) {
+      if (answering()) {
+        view = snapToAddress(runtime, view, layout);
+        render();
         return;
       }
-      view = snapToAddress(runtime, view, layout);
-      render();
+      if (phase === "reveal" || phase === "blind-summary") {
+        restoreConfirmAddressView();
+      }
     });
     document.querySelector("#confirm")?.addEventListener("click", confirmEstimate);
     document.querySelector("#next-trial")?.addEventListener("click", () => {
@@ -546,35 +549,25 @@ export function startTrainingApp(): void {
     return false;
   }
 
+  function restoreConfirmAddressView(): void {
+    const eye =
+      lastConfirmEye ??
+      view.reviewEye ??
+      addressEyePosition(layout, confirmEyeHeightMm ?? view.eyeHeightMm);
+    lastConfirmEye = eye;
+    view = {
+      ...view,
+      mode: "review",
+      reviewTopDown: false,
+      reviewEye: eye,
+      eyeHeightMm: eye.z,
+    };
+    render();
+  }
+
   function resetViewAdjustment(): void {
-    if (view.mode === "review" && view.reviewTopDown) {
-      if (!isDefaultTopDownView(view)) {
-        view = enterTopDownView(view);
-        render();
-        return;
-      }
-      if (lastConfirmEye) {
-        view = {
-          ...view,
-          mode: "review",
-          reviewTopDown: false,
-          reviewEye: lastConfirmEye,
-          eyeHeightMm: lastConfirmEye.z,
-        };
-        render();
-      }
-      return;
-    }
     if (phase === "reveal" || phase === "blind-summary") {
-      if (lastConfirmEye) {
-        view = {
-          ...defaultTrainingView(runtime),
-          mode: "review",
-          reviewEye: lastConfirmEye,
-          eyeHeightMm: lastConfirmEye.z,
-        };
-        render();
-      }
+      restoreConfirmAddressView();
       return;
     }
     if (view.mode === "address") {
@@ -724,6 +717,7 @@ export function startTrainingApp(): void {
     };
     estimate = { ...record.estimate };
     confirmEyeHeightMm = record.addressEyeHeightMm;
+    lastConfirmEye = { ...record.addressEye };
     phase = "reveal";
     view = {
       ...defaultTrainingView(runtime),
@@ -876,7 +870,10 @@ export function startTrainingApp(): void {
     toggleDisabled("#confirm", !(canPlace && estimate));
     toggleDisabled("#start-trial", sessionMode !== "practice" || phase !== "setup" || !legality.legal);
     toggleDisabled("#start-blind", !(sessionMode === "blind" && phase === "setup"));
-    toggleDisabled("#snap-address", !answering());
+    toggleDisabled(
+      "#snap-address",
+      !(answering() || phase === "reveal" || phase === "blind-summary"),
+    );
     toggleDisabled("#review-top", !reviewing);
     toggleDisabled("#next-trial", sessionMode === "practice" ? phase !== "reveal" : phase !== "blind-summary" && phase !== "reveal");
     toggleDisabled(
