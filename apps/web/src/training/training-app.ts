@@ -171,7 +171,7 @@ export function startTrainingApp(): void {
         <p class="setup-label" id="marker-label">放置标记</p>
         <div class="actions" id="marker-actions">
           <button id="marker-ghost" type="button">假想球</button>
-          <button id="marker-cross" type="button">叉叉</button>
+          <button id="marker-cross" type="button">进球点</button>
         </div>
         <div class="actions" id="setup-actions">
           <button id="draw-near" type="button">近台抽题</button>
@@ -197,7 +197,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。放置标记可在假想球和叉叉之间选择，练习、盲测和操作基线共用这一选择。操作基线会显示可见目标点，结果单独入库。操作基线进行中可点“退出基线”或切回练习模式。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。放置标记可在假想球和进球点之间选择，练习、盲测和操作基线共用这一选择。操作基线会显示可见目标点，结果单独入库。操作基线进行中可点“退出基线”或切回练习模式。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
