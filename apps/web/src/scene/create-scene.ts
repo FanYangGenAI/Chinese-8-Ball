@@ -52,7 +52,7 @@ export function createTableScene(
   orthoKey.target.position.set(0, 0, runtime.table.clothFromFloorMm);
   orthoKey.visible = false;
   const key = new THREE.DirectionalLight("#fff4e4", 0.38);
-  key.position.set(220, -160, 2600);
+  key.position.set(60, -40, 2600);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.radius = 8;
@@ -64,11 +64,29 @@ export function createTableScene(
   key.shadow.camera.right = 2200;
   key.shadow.camera.top = 2200;
   key.shadow.camera.bottom = -2200;
-  const fill = new THREE.DirectionalLight("#e7eef8", 0.16);
-  fill.position.set(-980, -760, 1500);
-  const oppositeFill = new THREE.DirectionalLight("#ffe8d6", 0.14);
-  oppositeFill.position.set(980, 760, 1500);
-  scene.add(hemi, lamp, orthoKey, orthoKey.target, key, fill, oppositeFill);
+  const fill = new THREE.DirectionalLight("#e7eef8", 0.2);
+  fill.position.set(-860, -920, 1180);
+  const oppositeFill = new THREE.DirectionalLight("#ffe8d6", 0.2);
+  oppositeFill.position.set(860, 920, 1180);
+  const nearInnerFill = new THREE.DirectionalLight("#ffe4d0", 0.42);
+  nearInnerFill.position.set(0, -1500, runtime.table.clothFromFloorMm + 280);
+  nearInnerFill.target.position.set(0, 620, runtime.table.clothFromFloorMm + 28);
+  const farInnerFill = new THREE.DirectionalLight("#ffe4d0", 0.42);
+  farInnerFill.position.set(0, 1500, runtime.table.clothFromFloorMm + 280);
+  farInnerFill.target.position.set(0, -620, runtime.table.clothFromFloorMm + 28);
+  scene.add(
+    hemi,
+    lamp,
+    orthoKey,
+    orthoKey.target,
+    key,
+    fill,
+    oppositeFill,
+    nearInnerFill,
+    nearInnerFill.target,
+    farInnerFill,
+    farInnerFill.target,
+  );
 
   const materials = createTableMaterials();
   const root = new THREE.Group();
@@ -207,6 +225,9 @@ export function createTableScene(
     setEnvironment: (texture) => {
       scene.environment = texture;
       scene.environmentIntensity = 0.12;
+      // RoomEnvironment is Y-up; the table scene is Z-up, so rotate the
+      // room ceiling onto +Z instead of the far long rail.
+      scene.environmentRotation.set(Math.PI / 2, 0, 0);
     },
     dispose: () => {
       disposeGroup(root);

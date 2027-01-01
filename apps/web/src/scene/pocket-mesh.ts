@@ -50,6 +50,7 @@ export function createPocketTable(
     root.add(wrap);
     const liner = createPocketLiner(profile, clothZ, materials.slate);
     liner.name = `${profile.id}-liner`;
+    liner.userData.pocketId = profile.id;
     root.add(liner);
   }
 
@@ -66,6 +67,8 @@ export function createPocketTable(
     );
     mesh.name = "cushion-sweep";
     mesh.userData.profileStride = cushionProfile.length;
+    mesh.userData.railOutward = rail.outward;
+    orientCushionFaces(mesh);
     root.add(mesh);
   }
 
@@ -116,6 +119,7 @@ export function createPocketTable(
     root.add(net);
     const shade = createContactShade(profile, clothZ);
     shade.name = "contact-shade";
+    shade.userData.pocketId = profile.id;
     root.add(shade);
   }
 
@@ -396,7 +400,13 @@ function createClothWrap(
     const a = i * 2;
     addQuad(indices, a, a + 2, a + 3, a + 1);
   }
-  return meshFrom(positions, indices, uvs, material);
+  const mesh = meshFrom(positions, indices, uvs, material);
+  orientFacesToward(mesh, {
+    x: -profile.inwardNormal.x,
+    y: -profile.inwardNormal.y,
+    z: 0,
+  });
+  return mesh;
 }
 
 function createSupport(
@@ -641,6 +651,11 @@ function createPocketLiner(
   }
   const mesh = meshFrom(positions, indices, uvs, material);
   mesh.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  orientFacesToward(mesh, {
+    x: -profile.inwardNormal.x,
+    y: -profile.inwardNormal.y,
+    z: 0,
+  });
   return mesh;
 }
 
@@ -885,7 +900,9 @@ function createContactShade(profile: PocketProfile, clothZ: number): THREE.Mesh 
     opacity: 0.16,
     depthWrite: false,
   });
-  return meshFrom(positions, indices, uvs, material);
+  const mesh = meshFrom(positions, indices, uvs, material);
+  orientFacesToward(mesh, { x: 0, y: 0, z: 1 });
+  return mesh;
 }
 
 function sweepProfile(
@@ -1137,6 +1154,172 @@ function appendPoints(target: Vec2[], points: readonly Vec2[]): void {
       target.push(point);
     }
   }
+}
+
+function orientFacesToward(
+  mesh: THREE.Mesh,
+  desired: { x: number; y: number; z: number },
+): void {
+  const geometry = mesh.geometry;
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  if (!index) {
+    return;
+  }
+  for (let t = 0; t < index.count; t += 3) {
+    const ia = index.getX(t);
+    const ib = index.getX(t + 1);
+    const ic = index.getX(t + 2);
+    const normal = triangleNormal(position, ia, ib, ic);
+    if (normal.x * desired.x + normal.y * desired.y + normal.z * desired.z < 0) {
+      index.setX(t + 1, ic);
+      index.setX(t + 2, ib);
+    }
+  }
+  index.needsUpdate = true;
+  geometry.computeVertexNormals();
+}
+
+function orientCushionFaces(mesh: THREE.Mesh): void {
+  const geometry = mesh.geometry;
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  if (!index) {
+    return;
+  }
+  let topNormalZ = 0;
+  let topCount = 0;
+  let maxZ = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < position.count; i += 1) {
+    maxZ = Math.max(maxZ, position.getZ(i));
+  }
+  for (let t = 0; t < index.count; t += 3) {
+    const ia = index.getX(t);
+    const ib = index.getX(t + 1);
+    const ic = index.getX(t + 2);
+    const centroidZ =
+      (position.getZ(ia) + position.getZ(ib) + position.getZ(ic)) / 3;
+    if (centroidZ < maxZ - 4) {
+      continue;
+    }
+    topNormalZ += triangleNormal(position, ia, ib, ic).z;
+    topCount += 1;
+  }
+  if (topCount > 0 && topNormalZ < 0) {
+    for (let t = 0; t < index.count; t += 3) {
+      const ib = index.getX(t + 1);
+      index.setX(t + 1, index.getX(t + 2));
+      index.setX(t + 2, ib);
+    }
+    index.needsUpdate = true;
+  }
+  geometry.computeVertexNormals();
+}
+
+function triangleNormal(
+  position: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
+  ia: number,
+  ib: number,
+  ic: number,
+): { x: number; y: number; z: number } {
+  const abx = position.getX(ib) - position.getX(ia);
+  const aby = position.getY(ib) - position.getY(ia);
+  const abz = position.getZ(ib) - position.getZ(ia);
+  const acx = position.getX(ic) - position.getX(ia);
+  const acy = position.getY(ic) - position.getY(ia);
+  const acz = position.getZ(ic) - position.getZ(ia);
+  return {
+    x: aby * acz - abz * acy,
+    y: abz * acx - abx * acz,
+    z: abx * acy - aby * acx,
+  };
+}
+
+export function averageFaceNormal(mesh: THREE.Mesh): { x: number; y: number; z: number } {
+  const geometry = mesh.geometry;
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  const sum = { x: 0, y: 0, z: 0 };
+  const triangleCount = index ? index.count / 3 : position.count / 3;
+  for (let t = 0; t < triangleCount; t += 1) {
+    const ia = index ? index.getX(t * 3) : t * 3;
+    const ib = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+    const ic = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+    const normal = triangleNormal(position, ia, ib, ic);
+    sum.x += normal.x;
+    sum.y += normal.y;
+    sum.z += normal.z;
+  }
+  return sum;
+}
+
+export function averageOuterFaceOutwardDot(mesh: THREE.Mesh): number {
+  const outward = mesh.userData.railOutward as { x: number; y: number } | undefined;
+  const geometry = mesh.geometry;
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  if (!outward || !index) {
+    return 0;
+  }
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < position.count; i += 1) {
+    cx += position.getX(i);
+    cy += position.getY(i);
+  }
+  cx /= position.count;
+  cy /= position.count;
+  let sum = 0;
+  let count = 0;
+  for (let t = 0; t < index.count; t += 3) {
+    const ia = index.getX(t);
+    const ib = index.getX(t + 1);
+    const ic = index.getX(t + 2);
+    const centroidX =
+      (position.getX(ia) + position.getX(ib) + position.getX(ic)) / 3;
+    const centroidY =
+      (position.getY(ia) + position.getY(ib) + position.getY(ic)) / 3;
+    const along =
+      (centroidX - cx) * outward.x + (centroidY - cy) * outward.y;
+    if (along <= 0) {
+      continue;
+    }
+    const normal = triangleNormal(position, ia, ib, ic);
+    if (Math.abs(normal.z) > 0.55) {
+      continue;
+    }
+    sum += normal.x * outward.x + normal.y * outward.y;
+    count += 1;
+  }
+  return count === 0 ? 0 : sum / count;
+}
+
+export function averageTopFaceNormalZ(mesh: THREE.Mesh): number {
+  const geometry = mesh.geometry;
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  if (!index) {
+    return 0;
+  }
+  let maxZ = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < position.count; i += 1) {
+    maxZ = Math.max(maxZ, position.getZ(i));
+  }
+  let sum = 0;
+  let count = 0;
+  for (let t = 0; t < index.count; t += 3) {
+    const ia = index.getX(t);
+    const ib = index.getX(t + 1);
+    const ic = index.getX(t + 2);
+    const centroidZ =
+      (position.getZ(ia) + position.getZ(ib) + position.getZ(ic)) / 3;
+    if (centroidZ < maxZ - 4) {
+      continue;
+    }
+    sum += triangleNormal(position, ia, ib, ic).z;
+    count += 1;
+  }
+  return count === 0 ? 0 : sum / count;
 }
 
 function meshFrom(

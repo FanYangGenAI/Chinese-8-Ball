@@ -6,6 +6,9 @@ import {
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import {
+  averageFaceNormal,
+  averageOuterFaceOutwardDot,
+  averageTopFaceNormalZ,
   createPocketTable,
   extractCushionNosePaths,
   extractedJawNosesMatchContour,
@@ -50,6 +53,51 @@ describe("leather mesh size", () => {
       );
       expect(report.checked).toBeGreaterThan(8);
       expect(report.unmatched).toBe(0);
+    }
+  });
+
+  it("orients shade, liner, and cushion faces for every pocket and rail", () => {
+    const runtime = resolveRuntimeConfig({});
+    const root = createPocketTable(runtime, dummyMaterials());
+    const shades: THREE.Mesh[] = [];
+    const liners = new Map<string, THREE.Mesh>();
+    const cushions: THREE.Mesh[] = [];
+    root.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) {
+        return;
+      }
+      if (node.name === "contact-shade") {
+        shades.push(node);
+      }
+      if (node.name.endsWith("-liner")) {
+        liners.set(String(node.userData.pocketId), node);
+      }
+      if (node.name === "cushion-sweep") {
+        cushions.push(node);
+      }
+    });
+
+    expect(shades).toHaveLength(6);
+    for (const shade of shades) {
+      expect(averageFaceNormal(shade).z).toBeGreaterThan(0);
+    }
+
+    for (const pocketId of POCKET_IDS) {
+      const liner = liners.get(pocketId);
+      expect(liner).toBeTruthy();
+      const profile = pocketProfileById(pocketId, runtime.table);
+      const outward = {
+        x: -profile.inwardNormal.x,
+        y: -profile.inwardNormal.y,
+      };
+      const normal = averageFaceNormal(liner!);
+      expect(normal.x * outward.x + normal.y * outward.y).toBeGreaterThan(0);
+    }
+
+    expect(cushions).toHaveLength(6);
+    for (const cushion of cushions) {
+      expect(averageTopFaceNormalZ(cushion)).toBeGreaterThan(0);
+      expect(averageOuterFaceOutwardDot(cushion)).toBeGreaterThan(0);
     }
   });
 });

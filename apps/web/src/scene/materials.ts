@@ -104,12 +104,14 @@ export function createTableMaterials(): TableMaterials {
     roughness: 0.18,
     clearcoat: 0.9,
     clearcoatRoughness: 0.12,
+    envMapIntensity: 0.16,
   });
   const object = new THREE.MeshPhysicalMaterial({
     color: "#d9a441",
     roughness: 0.2,
     clearcoat: 0.85,
     clearcoatRoughness: 0.14,
+    envMapIntensity: 0.16,
   });
   const ghost = new THREE.MeshPhysicalMaterial({
     color: "#d7f3ff",
