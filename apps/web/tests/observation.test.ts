@@ -14,6 +14,7 @@ import {
   DEFAULT_LAYOUT,
   PRESET_LAYOUTS,
   measuredCutSide,
+  presetLabel,
 } from "../src/training-layout";
 
 function defaultView(runtime: ReturnType<typeof resolveRuntimeConfig>): ViewState {
@@ -78,6 +79,17 @@ describe("default natural observation", () => {
     expect(measuredCutAngle(runtime, DEFAULT_LAYOUT)).toBeLessThan(6.3);
     expect(measuredSide(runtime, DEFAULT_LAYOUT)).toBe("left");
     expect(DEFAULT_LAYOUT.cutSide).toBe("left");
+  });
+
+  it("shows Chinese labels for every preset layout", () => {
+    expect(PRESET_LAYOUTS.map((layout) => presetLabel(layout.id))).toEqual([
+      "直线",
+      "小角度",
+      "半球",
+      "薄切",
+      "中袋",
+      "目标球近库",
+    ]);
   });
 
   it("keeps every preset legal, on its named cut angle, and off the shot lines", () => {

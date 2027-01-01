@@ -42,7 +42,7 @@ import { pickBallCenterPlane, pickHorizontalPlane, pointerNdc } from "../interac
 import { pickPocketAt, pocketOpeningCenter } from "../interaction/pocket-pick";
 import { createTableScene } from "../scene/create-scene";
 import { createTrainingOverlays } from "../scene/training-overlays";
-import { DEFAULT_LAYOUT, PRESET_LAYOUTS } from "../training-layout";
+import { DEFAULT_LAYOUT, PRESET_LAYOUTS, presetLabel } from "../training-layout";
 import "../style.css";
 import {
   BlindSetError,
@@ -189,7 +189,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。操作基线会显示可见目标点，结果单独入库。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。操作基线会显示可见目标点，结果单独入库。操作基线进行中可点“退出基线”或切回练习模式。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -253,10 +253,6 @@ export function startTrainingApp(): void {
     return phase === "observe";
   }
 
-  function motorInProgress(): boolean {
-    return sessionMode === "motor" && motorRecords.length < 10 && phase === "observe";
-  }
-
   function blindResultsLocked(): boolean {
     return Boolean(pendingBlindPayload);
   }
@@ -303,14 +299,14 @@ export function startTrainingApp(): void {
     });
 
     document.querySelector("#mode-practice")?.addEventListener("click", () => {
-      if (blindInProgress() || motorInProgress()) {
+      if (blindInProgress() || !confirmLeaveMotor()) {
         return;
       }
       sessionMode = "practice";
       resetToSetup();
     });
     document.querySelector("#mode-blind")?.addEventListener("click", () => {
-      if (blindInProgress() || motorInProgress()) {
+      if (blindInProgress() || !confirmLeaveMotor()) {
         return;
       }
       if (blindResultsLocked() && !window.confirm("盲测成绩尚未入库。放弃本机未写入成绩并离开？")) {
@@ -320,8 +316,13 @@ export function startTrainingApp(): void {
       resetBlindIdle();
     });
     document.querySelector("#mode-motor")?.addEventListener("click", () => {
-      if (blindInProgress() || motorInProgress()) {
+      if (blindInProgress()) {
         return;
+      }
+      if (sessionMode === "motor" && (phase === "observe" || phase === "reveal")) {
+        if (!confirmLeaveMotor()) {
+          return;
+        }
       }
       resetMotorIdle();
     });
@@ -357,6 +358,13 @@ export function startTrainingApp(): void {
         return;
       }
       if (sessionMode === "motor") {
+        if (phase === "observe") {
+          if (!confirmLeaveMotor()) {
+            return;
+          }
+          resetToSetup();
+          return;
+        }
         resetMotorIdle();
         return;
       }
@@ -836,11 +844,24 @@ export function startTrainingApp(): void {
     enqueueConfirmedPracticeTrial(eye, extras);
   }
 
+  function confirmLeaveMotor(): boolean {
+    if (sessionMode !== "motor") {
+      return true;
+    }
+    if (phase !== "observe" && !(phase === "reveal" && persistFailed)) {
+      return true;
+    }
+    return window.confirm("操作基线尚未完成或尚未入库。离开将丢弃本次记录？");
+  }
+
   function resetToSetup(): void {
     sessionMode = "practice";
     phase = "setup";
     estimate = null;
     confirmEyeHeightMm = null;
+    motorRecords = [];
+    motorIndex = 0;
+    motorSessionId = null;
     view = defaultTrainingView(runtime);
     statusNote = "先布置白球、目标球和目标袋口，确认合法后再开始作答。";
     if (practiceQueue.length === 0) {
@@ -1046,7 +1067,8 @@ export function startTrainingApp(): void {
       return;
     }
     host.innerHTML = PRESET_LAYOUTS.map(
-      (preset) => `<button type="button" data-preset="${preset.id}">${preset.id}</button>`,
+      (preset) =>
+        `<button type="button" data-preset="${preset.id}">${presetLabel(preset.id)}</button>`,
     ).join("");
     host.querySelectorAll("button").forEach((button) => {
       button.addEventListener("click", () => {
@@ -1146,9 +1168,9 @@ export function startTrainingApp(): void {
     toggleDisabled("#start-trial", sessionMode !== "practice" || phase !== "setup" || !legality.legal);
     toggleDisabled("#start-blind", !(sessionMode === "blind" && phase === "setup" && !blindResultsLocked()));
     toggleDisabled("#start-motor", !(sessionMode === "motor" && phase === "setup"));
-    toggleDisabled("#mode-blind", blindInProgress() || motorInProgress());
-    toggleDisabled("#mode-practice", blindInProgress() || motorInProgress());
-    toggleDisabled("#mode-motor", blindInProgress() || motorInProgress());
+    toggleDisabled("#mode-blind", blindInProgress());
+    toggleDisabled("#mode-practice", blindInProgress());
+    toggleDisabled("#mode-motor", blindInProgress());
     toggleDisabled(
       "#snap-address",
       !(answering() || phase === "reveal" || phase === "blind-summary"),
@@ -1160,6 +1182,8 @@ export function startTrainingApp(): void {
         nextButton.textContent = "返回汇总";
       } else if (sessionMode === "blind" && phase === "blind-summary") {
         nextButton.textContent = "结束本场";
+      } else if (sessionMode === "motor" && phase === "observe") {
+        nextButton.textContent = "退出基线";
       } else if (sessionMode === "motor" && phase === "reveal") {
         nextButton.textContent = "结束基线";
       } else {
@@ -1171,7 +1195,7 @@ export function startTrainingApp(): void {
       sessionMode === "practice"
         ? phase !== "reveal"
         : sessionMode === "motor"
-          ? phase !== "reveal"
+          ? phase !== "reveal" && phase !== "observe"
           : phase !== "blind-summary" && phase !== "reveal",
     );
     toggleDisabled(

@@ -64,6 +64,19 @@ export const PRESET_LAYOUTS: TrainingLayout[] = [
   presetLayout("object-near-rail", { x: 860, y: 560 }, "top-right", 22, "right"),
 ];
 
+const PRESET_LABELS: Record<string, string> = {
+  straight: "直线",
+  "small-angle": "小角度",
+  "half-ball": "半球",
+  "thin-cut": "薄切",
+  "side-pocket": "中袋",
+  "object-near-rail": "目标球近库",
+};
+
+export function presetLabel(id: string): string {
+  return PRESET_LABELS[id] ?? id;
+}
+
 function presetLayout(
   id: string,
   object: Vec2,
