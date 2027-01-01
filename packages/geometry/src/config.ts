@@ -1,0 +1,233 @@
+import { DEFAULT_VERTICAL_FOV_DEG } from "./constants.js";
+import { pocketGeometries, type PocketGeometry } from "./pockets.js";
+import {
+  DEFAULT_TABLE,
+  resolveTableConfig,
+  type TableConfig,
+  type TableConfigInput,
+} from "./table.js";
+import { isFiniteNumber } from "./vec.js";
+
+export type PlayerConfig = {
+  statureMm: number;
+  statureRangeMm: readonly [number, number];
+  eyeHeightMm: number;
+  eyeHeightSource: string;
+  stanceDistanceToTableEdgeMm: number;
+  forwardLeanMm: number;
+  measured: boolean;
+  usedFallback: boolean;
+};
+
+export type DisplayConfig = {
+  diagonalInch: number | null;
+  viewingDistanceMm: number;
+  fovDeg: number;
+  fovAxis: "vertical" | "horizontal";
+  calibrated: boolean;
+  stereoSupported: boolean;
+  usedFallback: boolean;
+};
+
+export type SessionDefaults = {
+  tableId: string;
+  observationMode: string;
+  feedbackMode: string;
+};
+
+export type RuntimeConfig = {
+  table: TableConfig;
+  pockets: PocketGeometry[];
+  player: PlayerConfig;
+  display: DisplayConfig;
+  session: SessionDefaults;
+};
+
+export type PlayerConfigInput = {
+  stature_mm?: unknown;
+  stature_range_mm?: unknown;
+  eye_height_mm?: unknown;
+  eye_height_source?: unknown;
+  stance?: {
+    mode?: unknown;
+    distance_to_table_edge_mm?: unknown;
+    forward_lean_mm?: unknown;
+  };
+  measured?: unknown;
+};
+
+export type DisplayConfigInput = {
+  diagonal_inch?: unknown;
+  viewing_distance_mm?: unknown;
+  fov_deg?: unknown;
+  fov_axis?: unknown;
+  calibrated?: unknown;
+  stereo_supported?: unknown;
+};
+
+export type SessionDefaultsInput = {
+  table_id?: unknown;
+  observation_mode?: unknown;
+  feedback_mode?: unknown;
+};
+
+export type ConfigBundleInput = {
+  table?: { table?: TableConfigInput } | TableConfigInput;
+  overlayTable?: { table?: TableConfigInput } | TableConfigInput;
+  player?: { player?: PlayerConfigInput } | PlayerConfigInput;
+  display?: { display?: DisplayConfigInput } | DisplayConfigInput;
+  session?: { session?: SessionDefaultsInput } | SessionDefaultsInput;
+};
+
+function unwrap<T>(value: unknown, key: string): T | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  if (key in record && record[key] && typeof record[key] === "object") {
+    return record[key] as T;
+  }
+  return value as T;
+}
+
+function numberOr(
+  value: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+): { value: number; fallbackUsed: boolean } {
+  if (!isFiniteNumber(value) || value < min || value > max) {
+    return { value: fallback, fallbackUsed: true };
+  }
+  return { value, fallbackUsed: false };
+}
+
+export function overlayTableInput(
+  base: TableConfigInput,
+  overlay: TableConfigInput | undefined,
+): TableConfigInput {
+  if (!overlay) {
+    return base;
+  }
+  return {
+    id: overlay.id ?? base.id,
+    units: overlay.units ?? base.units,
+    playing_surface: {
+      length: overlay.playing_surface?.length ?? base.playing_surface?.length,
+      width: overlay.playing_surface?.width ?? base.playing_surface?.width,
+    },
+    height: {
+      cushion_top_from_floor:
+        overlay.height?.cushion_top_from_floor ?? base.height?.cushion_top_from_floor,
+      cloth_from_floor: overlay.height?.cloth_from_floor ?? base.height?.cloth_from_floor,
+      cushion_nose: overlay.height?.cushion_nose ?? base.height?.cushion_nose,
+      cushion_nose_fallback:
+        overlay.height?.cushion_nose_fallback ?? base.height?.cushion_nose_fallback,
+      cloth_from_floor_fallback:
+        overlay.height?.cloth_from_floor_fallback ??
+        base.height?.cloth_from_floor_fallback,
+      measured: overlay.height?.measured ?? base.height?.measured,
+    },
+    pockets: {
+      mouth_width: overlay.pockets?.mouth_width ?? base.pockets?.mouth_width,
+      corner_aim_inset:
+        overlay.pockets?.corner_aim_inset ?? base.pockets?.corner_aim_inset,
+      side_aim_inset: overlay.pockets?.side_aim_inset ?? base.pockets?.side_aim_inset,
+      measured: overlay.pockets?.measured ?? base.pockets?.measured,
+    },
+    balls: {
+      diameter: overlay.balls?.diameter ?? base.balls?.diameter,
+    },
+    measurement: {
+      status: overlay.measurement?.status ?? base.measurement?.status,
+    },
+  };
+}
+
+export function resolvePlayerConfig(input: PlayerConfigInput = {}): PlayerConfig {
+  const stature = numberOr(input.stature_mm, 1690, 1400, 2100);
+  const eye = numberOr(input.eye_height_mm, 1582, 1300, 2000);
+  const distance = numberOr(input.stance?.distance_to_table_edge_mm, 400, 0, 1500);
+  const lean = numberOr(input.stance?.forward_lean_mm, 0, 0, 400);
+  const range = Array.isArray(input.stature_range_mm) ? input.stature_range_mm : [1680, 1700];
+  const rangeOk =
+    range.length === 2 &&
+    isFiniteNumber(range[0]) &&
+    isFiniteNumber(range[1]) &&
+    range[0] <= range[1];
+
+  return {
+    statureMm: stature.value,
+    statureRangeMm: rangeOk ? [range[0] as number, range[1] as number] : [1680, 1700],
+    eyeHeightMm: eye.value,
+    eyeHeightSource:
+      typeof input.eye_height_source === "string"
+        ? input.eye_height_source
+        : "estimated_from_stature",
+    stanceDistanceToTableEdgeMm: distance.value,
+    forwardLeanMm: lean.value,
+    measured: input.measured === true,
+    usedFallback: stature.fallbackUsed || eye.fallbackUsed || distance.fallbackUsed || lean.fallbackUsed,
+  };
+}
+
+export function resolveDisplayConfig(input: DisplayConfigInput = {}): DisplayConfig {
+  const viewing = numberOr(input.viewing_distance_mm, 600, 200, 2000);
+  const fovMissing = input.fov_deg === undefined || input.fov_deg === null;
+  const fov = numberOr(input.fov_deg, DEFAULT_VERTICAL_FOV_DEG, 20, 120);
+  const axis = input.fov_axis === "horizontal" ? "horizontal" : "vertical";
+  const diagonal =
+    input.diagonal_inch === null || input.diagonal_inch === undefined
+      ? null
+      : isFiniteNumber(input.diagonal_inch)
+        ? input.diagonal_inch
+        : null;
+
+  return {
+    diagonalInch: diagonal,
+    viewingDistanceMm: viewing.value,
+    fovDeg: fov.value,
+    fovAxis: axis,
+    calibrated: input.calibrated === true && !fovMissing && !fov.fallbackUsed,
+    stereoSupported: input.stereo_supported === true,
+    usedFallback: viewing.fallbackUsed || fov.fallbackUsed || fovMissing,
+  };
+}
+
+export function resolveSessionDefaults(input: SessionDefaultsInput = {}): SessionDefaults {
+  return {
+    tableId: typeof input.table_id === "string" ? input.table_id : "joy-standard",
+    observationMode:
+      typeof input.observation_mode === "string"
+        ? input.observation_mode
+        : "natural_observation",
+    feedbackMode: typeof input.feedback_mode === "string" ? input.feedback_mode : "immediate",
+  };
+}
+
+export function resolveRuntimeConfig(input: ConfigBundleInput = {}): RuntimeConfig {
+  const baseTable = unwrap<TableConfigInput>(input.table, "table") ?? {};
+  const overlay = unwrap<TableConfigInput>(input.overlayTable, "table");
+  const session = resolveSessionDefaults(unwrap<SessionDefaultsInput>(input.session, "session"));
+  const merged = overlayTableInput(baseTable, overlay);
+  const table = resolveTableConfig({
+    ...merged,
+    id: typeof merged.id === "string" ? merged.id : session.tableId,
+  });
+
+  return {
+    table,
+    pockets: pocketGeometries(table),
+    player: resolvePlayerConfig(unwrap<PlayerConfigInput>(input.player, "player")),
+    display: resolveDisplayConfig(unwrap<DisplayConfigInput>(input.display, "display")),
+    session,
+  };
+}
+
+export const DEFAULT_RUNTIME_CONFIG = resolveRuntimeConfig({
+  table: {
+    id: DEFAULT_TABLE.id,
+    units: "mm",
+    playing_surface: { length: DEFAULT_TABLE.lengthMm, width: DEFAULT_TABLE.widthMm },
+  },
+});

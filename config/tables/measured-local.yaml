@@ -1,0 +1,24 @@
+table:
+  id: measured-local
+  brand: JOY
+  model: Q7
+  source: pending-measurement
+  units: mm
+  playing_surface:
+    length: null
+    width: null
+  height:
+    cushion_top_from_floor: null
+    cloth_from_floor: null
+    cushion_nose: null
+    measured: false
+  pockets:
+    mouth_width: null
+    corner_aim_inset: null
+    side_aim_inset: null
+    measured: false
+  balls:
+    diameter: null
+  measurement:
+    status: pending
+    notes: Fill after measuring the practice table. Null fields fall back to joy-standard.

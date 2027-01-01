@@ -1,0 +1,4 @@
+session:
+  table_id: joy-standard
+  observation_mode: natural_observation
+  feedback_mode: immediate

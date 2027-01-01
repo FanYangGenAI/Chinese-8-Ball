@@ -1,0 +1,35 @@
+table:
+  id: joy-standard
+  brand: JOY
+  model: Q7
+  source: manufacturer-catalog-and-rules
+  units: mm
+  playing_surface:
+    length: 2540
+    width: 1260
+    length_tolerance: 9
+    width_tolerance: 9
+  outer:
+    length: 2845
+    width: 1565
+    height: 850
+  height:
+    cushion_top_from_floor: 850
+    cloth_from_floor: null
+    cushion_nose: null
+    cushion_nose_fallback: 36.0
+    cloth_from_floor_fallback: 814.0
+    measured: false
+  pockets:
+    mouth_width: 85
+    aim_point: geometric_center
+    corner_aim_inset: 0
+    side_aim_inset: 0
+    measured: false
+  balls:
+    diameter: 57.15
+  spots:
+    foot_spot_from_top_cushion: 635
+  measurement:
+    status: default
+    notes: Replace null fields after measuring the real table.

@@ -1,0 +1,7 @@
+display:
+  diagonal_inch: null
+  viewing_distance_mm: 600
+  fov_deg: 50
+  fov_axis: vertical
+  calibrated: false
+  stereo_supported: false

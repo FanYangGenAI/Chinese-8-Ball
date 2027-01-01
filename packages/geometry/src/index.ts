@@ -1,18 +1,89 @@
-/**
- * Reference playing-surface size for a 9-foot Chinese 8-ball table.
- * Values are placeholders for the skeleton and can be calibrated later.
- */
-export const TABLE_LENGTH_MM = 2540;
-export const TABLE_WIDTH_MM = 1270;
-export const BALL_DIAMETER_MM = 57.15;
-
-/**
- * Table-centered world frame used by aiming and reconstruction:
- * origin at table center, +X along the long rail, +Y along the short rail, +Z up.
- */
-export const WORLD_FRAME = {
-  origin: "table-center",
-  xAxis: "long-rail",
-  yAxis: "short-rail",
-  zAxis: "up",
-} as const;
+export {
+  BALL_DIAMETER_MM,
+  BALL_RADIUS_MM,
+  DEFAULT_CUSHION_NOSE_FALLBACK_MM,
+  DEFAULT_CUSHION_TOP_MM,
+  DEFAULT_POCKET_MOUTH_MM,
+  DEFAULT_VERTICAL_FOV_DEG,
+  GEOMETRY_VERSION,
+  TABLE_LENGTH_MM,
+  TABLE_WIDTH_MM,
+  WORLD_FRAME,
+} from "./constants.js";
+export {
+  DEFAULT_RUNTIME_CONFIG,
+  overlayTableInput,
+  resolveDisplayConfig,
+  resolvePlayerConfig,
+  resolveRuntimeConfig,
+  resolveSessionDefaults,
+} from "./config.js";
+export type {
+  ConfigBundleInput,
+  DisplayConfig,
+  PlayerConfig,
+  RuntimeConfig,
+  SessionDefaults,
+} from "./config.js";
+export {
+  aimErrors,
+  coreErrors,
+  directionAngleDeg,
+  mirrorPoint,
+  summarizeDirectionErrors,
+  tangentialAxis,
+} from "./errors.js";
+export type {
+  AimErrors,
+  CoreErrors,
+  ExplanatoryErrors,
+  SecondaryErrors,
+  ThicknessResult,
+} from "./errors.js";
+export {
+  aimDirection,
+  contactPoint,
+  cutAngleDeg,
+  firstContact,
+  ghostBallCenter,
+  isDegeneratePair,
+  pottingDirection,
+  shotGeometry,
+} from "./ghost-ball.js";
+export type { CollisionKind, FirstContact, ShotGeometry } from "./ghost-ball.js";
+export {
+  checkLayoutLegality,
+  isBallOnTable,
+  isFrozenToRail,
+  pathClearanceMm,
+} from "./legality.js";
+export type { LayoutIssue, LayoutLegality } from "./legality.js";
+export {
+  POCKET_IDS,
+  pocketAimPoint,
+  pocketById,
+  pocketGeometries,
+} from "./pockets.js";
+export type { PocketGeometry, PocketId, PocketKind } from "./pockets.js";
+export {
+  DEFAULT_TABLE,
+  resolveClothHeightMm,
+  resolveTableConfig,
+} from "./table.js";
+export type { HeightSource, TableConfig, TableConfigInput } from "./table.js";
+export {
+  EPSILON,
+  add,
+  almostEqual,
+  distance,
+  dot,
+  isFiniteNumber,
+  length,
+  normalize,
+  perp,
+  scale,
+  sub,
+  vec,
+  vecAlmostEqual,
+} from "./vec.js";
+export type { Vec2 } from "./vec.js";

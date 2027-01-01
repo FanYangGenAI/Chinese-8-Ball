@@ -1,0 +1,10 @@
+player:
+  stature_mm: 1690
+  stature_range_mm: [1680, 1700]
+  eye_height_mm: 1582
+  eye_height_source: estimated_from_stature
+  stance:
+    mode: natural_observation
+    distance_to_table_edge_mm: 400
+    forward_lean_mm: 0
+  measured: false
