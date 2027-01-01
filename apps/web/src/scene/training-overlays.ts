@@ -7,10 +7,12 @@ export type OverlayState = {
   cue: Vec2;
   object: Vec2;
   pocketAim: Vec2;
+  pocketOpening: Vec2 | null;
   showEstimateGhost: boolean;
   showBlindMarker: boolean;
   showTrueGhost: boolean;
   showHelpers: boolean;
+  showTargetPocket: boolean;
 };
 
 export type TrainingOverlays = {
@@ -70,6 +72,19 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
   const trueAimLine = makeLine("#ff9a1f");
   const estimateAimLine = makeLine("#1eb6ff");
   const errorLine = makeLine("#ff8f8f");
+  const targetPocket = new THREE.Mesh(
+    new THREE.RingGeometry(70, 96, 48),
+    new THREE.MeshBasicMaterial({
+      color: "#d7ff6a",
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.95,
+      depthTest: false,
+      depthWrite: false,
+    }),
+  );
+  targetPocket.name = "target-pocket-marker";
+  targetPocket.renderOrder = 8;
 
   group.add(
     estimateGhost,
@@ -79,6 +94,7 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
     trueAimLine,
     estimateAimLine,
     errorLine,
+    targetPocket,
   );
 
   return {
@@ -87,6 +103,14 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
       estimateGhost.visible = Boolean(state.estimate) && state.showEstimateGhost;
       trueGhost.visible = Boolean(state.trueGhost) && state.showTrueGhost;
       marker.visible = Boolean(state.estimate) && state.showBlindMarker;
+      targetPocket.visible = Boolean(state.pocketOpening) && state.showTargetPocket;
+      if (state.pocketOpening) {
+        targetPocket.position.set(
+          state.pocketOpening.x,
+          state.pocketOpening.y,
+          ballCenterZMm - ballRadiusMm + 8,
+        );
+      }
       if (state.estimate) {
         estimateGhost.position.set(state.estimate.x, state.estimate.y, ballCenterZMm);
         marker.position.set(state.estimate.x, state.estimate.y, ballCenterZMm + 2);

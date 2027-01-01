@@ -176,6 +176,12 @@ label.slider strong,
   color: #9fd4b4;
 }
 
+.setup-label {
+  margin: 0 0 8px;
+  color: #c7ddd0;
+  font-size: 0.92rem;
+}
+
 .pockets,
 .presets {
   display: grid;

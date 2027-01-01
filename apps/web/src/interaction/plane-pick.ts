@@ -6,9 +6,17 @@ export function pickBallCenterPlane(
   ndc: { x: number; y: number },
   ballCenterZMm: number,
 ): Vec2 | null {
+  return pickHorizontalPlane(camera, ndc, ballCenterZMm);
+}
+
+export function pickHorizontalPlane(
+  camera: THREE.Camera,
+  ndc: { x: number; y: number },
+  zMm: number,
+): Vec2 | null {
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
-  const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -ballCenterZMm);
+  const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -zMm);
   const hit = new THREE.Vector3();
   const point = raycaster.ray.intersectPlane(plane, hit);
   if (!point) {

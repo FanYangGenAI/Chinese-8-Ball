@@ -25,7 +25,8 @@ import {
 } from "../camera/training-view";
 import { loadBrowserRuntimeConfig } from "../config/load-runtime";
 import { isNudgeKey, nudgeEstimate, nudgeStepMm } from "../interaction/nudge";
-import { pickBallCenterPlane, pointerNdc } from "../interaction/plane-pick";
+import { pickBallCenterPlane, pickHorizontalPlane, pointerNdc } from "../interaction/plane-pick";
+import { pickPocketAt, pocketOpeningCenter } from "../interaction/pocket-pick";
 import { createTableScene } from "../scene/create-scene";
 import { createTrainingOverlays } from "../scene/training-overlays";
 import { DEFAULT_LAYOUT, PRESET_LAYOUTS } from "../training-layout";
@@ -94,7 +95,7 @@ export function startTrainingApp(): void {
   let estimate: Vec2 | null = null;
   let confirmEyeHeightMm: number | null = null;
   let drawSeed = 1;
-  let statusNote = "先布置球位，确认合法后再开始作答。";
+  let statusNote = "先布置白球、目标球和目标袋口，确认合法后再开始作答。";
   let trialStartedAt = 0;
   let blindSeed = 2027;
   let blindPlans: BlindTrialPlan[] = [];
@@ -130,7 +131,9 @@ export function startTrainingApp(): void {
           <button id="draw-mid" type="button">中台抽题</button>
           <button id="draw-far" type="button">远台抽题</button>
         </div>
+        <p class="setup-label" id="pocket-label">目标袋口</p>
         <div class="pockets" id="pockets"></div>
+        <p class="setup-label" id="preset-label">专项球型</p>
         <div class="presets" id="presets"></div>
         <div class="actions">
           <button id="start-trial" type="button">开始作答</button>
@@ -146,7 +149,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动母球和目标球。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -289,6 +292,24 @@ export function startTrainingApp(): void {
           dragging = "cue";
         } else if (near(hit, layout.object)) {
           dragging = "object";
+        }
+      }
+      if (
+        !dragging &&
+        phase === "setup" &&
+        sessionMode === "practice" &&
+        event.button === 0
+      ) {
+        const clothHit = pickHorizontalPlane(
+          camera,
+          pointerNdc(event, target),
+          runtime.table.clothFromFloorMm,
+        );
+        const pocketId = clothHit ? pickPocketAt(clothHit, runtime) : null;
+        if (pocketId) {
+          selectPocket(pocketId);
+          activePointerId = null;
+          return;
         }
       }
       if (!dragging) {
@@ -546,7 +567,7 @@ export function startTrainingApp(): void {
     estimate = null;
     confirmEyeHeightMm = null;
     view = defaultTrainingView(runtime);
-    statusNote = "先布置球位，确认合法后再开始作答。";
+    statusNote = "先布置白球、目标球和目标袋口，确认合法后再开始作答。";
     persistNote = "";
     renderPockets();
     render();
@@ -624,13 +645,7 @@ export function startTrainingApp(): void {
         if (phase !== "setup" || sessionMode !== "practice") {
           return;
         }
-        layout = {
-          ...layout,
-          pocketId: button.getAttribute("data-pocket") as PocketId,
-          distanceBand: layout.distanceBand === "preset" ? "preset" : "custom",
-        };
-        renderPockets();
-        render();
+        selectPocket(button.getAttribute("data-pocket") as PocketId);
       });
     });
   }
@@ -645,7 +660,7 @@ export function startTrainingApp(): void {
     ).join("");
     host.querySelectorAll("button").forEach((button) => {
       button.addEventListener("click", () => {
-        if (sessionMode !== "practice") {
+        if (sessionMode !== "practice" || phase !== "setup") {
           return;
         }
         const preset = PRESET_LAYOUTS.find(
@@ -686,10 +701,12 @@ export function startTrainingApp(): void {
         cue: layout.cue,
         object: layout.object,
         pocketAim: truth?.pocketAim ?? layout.object,
+        pocketOpening: pocketOpeningCenter(runtime, layout.pocketId),
         showEstimateGhost: visibility.showEstimateGhost,
         showBlindMarker: visibility.showBlindMarker,
         showTrueGhost: visibility.showTrueGhost,
         showHelpers: visibility.showHelpers,
+        showTargetPocket: true,
       },
       runtime.table.ballCenterFromFloorMm,
     );
@@ -738,9 +755,15 @@ export function startTrainingApp(): void {
     document.querySelector("#mode-practice")?.classList.toggle("active", sessionMode === "practice");
     document.querySelector("#mode-blind")?.classList.toggle("active", sessionMode === "blind");
     const setupVisible = sessionMode === "practice";
+    const canEditLayout = setupVisible && phase === "setup";
     setHidden("#setup-actions", !setupVisible);
     setHidden("#pockets", !setupVisible);
     setHidden("#presets", !setupVisible);
+    setHidden("#pocket-label", !setupVisible);
+    setHidden("#preset-label", !setupVisible);
+    document.querySelectorAll<HTMLButtonElement>("#pockets button, #presets button").forEach((button) => {
+      button.disabled = !canEditLayout;
+    });
     renderErrors();
     renderSummary();
     const meta = document.querySelector("#meta");
@@ -869,19 +892,34 @@ export function startTrainingApp(): void {
       if (sessionMode === "blind") {
         return statusNote;
       }
+      const pocket = `当前目标袋口：${pocketLabel(layout.pocketId)}。`;
       return legal
-        ? statusNote
-        : `球位不合法：${issues.map(layoutIssueLabel).join("；")}`;
+        ? `${pocket}${statusNote}`
+        : `球位不合法：${issues.map(layoutIssueLabel).join("；")}。${pocket}`;
     }
     if (phase === "reveal" || phase === "blind-summary") {
       return statusNote;
     }
+    const pocket = `目标袋口：${pocketLabel(layout.pocketId)}。`;
     if (addressed) {
       return estimate
-        ? "已放置估计点，可用 WASD 或方向键微调后确认。"
-        : "已入位，请放置估计点。";
+        ? `已放置估计点，可用 WASD 或方向键微调后确认。${pocket}`
+        : `已入位，请放置估计点。${pocket}`;
     }
-    return statusNote || "自由观察。未入位时不能放置，请先回到入位。";
+    return `${statusNote || "自由观察。未入位时不能放置，请先回到入位。"}${pocket}`;
+  }
+
+  function selectPocket(pocketId: PocketId): void {
+    if (phase !== "setup" || sessionMode !== "practice") {
+      return;
+    }
+    layout = {
+      ...layout,
+      pocketId,
+      distanceBand: layout.distanceBand === "preset" ? "preset" : "custom",
+    };
+    renderPockets();
+    render();
   }
 
   function resize(): void {
