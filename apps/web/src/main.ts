@@ -39,10 +39,22 @@ const view: ViewState = {
 
 let revealed = false;
 const tableScene = createTableScene(runtime);
+const initialShot = shotGeometry(
+  LAYOUT.object,
+  runtime.pockets.find((pocket) => pocket.id === LAYOUT.pocketId)?.aimPoint ??
+    LAYOUT.object,
+  runtime.table,
+);
 tableScene.setBalls([
   { id: "cue", ...LAYOUT.cue },
   { id: "object", ...LAYOUT.object },
+  {
+    id: "ghost",
+    x: initialShot?.ghostCenter.x ?? LAYOUT.object.x,
+    y: initialShot?.ghostCenter.y ?? LAYOUT.object.y,
+  },
 ]);
+tableScene.setGhostVisible(false);
 
 app.innerHTML = `
   <div class="shell">
@@ -185,10 +197,7 @@ function bindControls(): void {
     });
     view.clothHeightMm = runtime.table.clothFromFloorMm;
     tableScene.rebuildTable(runtime);
-    tableScene.setBalls([
-      { id: "cue", ...LAYOUT.cue },
-      { id: "object", ...LAYOUT.object },
-    ]);
+    refreshBalls();
     render();
   });
   width.addEventListener("input", () => {
@@ -219,15 +228,19 @@ function bindControls(): void {
       },
     });
     tableScene.rebuildTable(runtime);
-    tableScene.setBalls([
-      { id: "cue", ...LAYOUT.cue },
-      { id: "object", ...LAYOUT.object },
-    ]);
+    refreshBalls();
     render();
   });
 
   document.querySelector("#reveal")?.addEventListener("click", () => {
     revealed = true;
+    view.mode = "top-down";
+    tableScene.setGhostVisible(true);
+    const revealButton = document.querySelector<HTMLButtonElement>("#reveal");
+    if (revealButton) {
+      revealButton.textContent = "已揭晓核对视角";
+      revealButton.disabled = true;
+    }
     renderModes();
     render();
   });
@@ -262,6 +275,25 @@ function renderModes(): void {
       render();
     });
   });
+}
+
+function refreshBalls(): void {
+  const shot = shotGeometry(
+    LAYOUT.object,
+    runtime.pockets.find((pocket) => pocket.id === LAYOUT.pocketId)?.aimPoint ??
+      LAYOUT.object,
+    runtime.table,
+  );
+  tableScene.setBalls([
+    { id: "cue", ...LAYOUT.cue },
+    { id: "object", ...LAYOUT.object },
+    {
+      id: "ghost",
+      x: shot?.ghostCenter.x ?? LAYOUT.object.x,
+      y: shot?.ghostCenter.y ?? LAYOUT.object.y,
+    },
+  ]);
+  tableScene.setGhostVisible(revealed);
 }
 
 function render(): void {

@@ -6,7 +6,7 @@ import {
 import * as THREE from "three";
 
 export type BallPose = {
-  id: "cue" | "object";
+  id: "cue" | "object" | "ghost";
   x: number;
   y: number;
 };
@@ -16,6 +16,7 @@ export type TableScene = {
   clothHeightMm: number;
   ballCenterZMm: number;
   setBalls: (balls: BallPose[]) => void;
+  setGhostVisible: (visible: boolean) => void;
   rebuildTable: (runtime: RuntimeConfig) => void;
   dispose: () => void;
 };
@@ -65,6 +66,13 @@ export function createTableScene(runtime: RuntimeConfig): TableScene {
     }
   };
 
+  const setGhostVisible = (visible: boolean) => {
+    const ghost = ballMeshes.get("ghost");
+    if (ghost) {
+      ghost.visible = visible;
+    }
+  };
+
   rebuildTable(runtime);
 
   return {
@@ -76,6 +84,7 @@ export function createTableScene(runtime: RuntimeConfig): TableScene {
       return ballCenterZMm;
     },
     setBalls,
+    setGhostVisible,
     rebuildTable,
     dispose: () => disposeGroup(root),
   };
@@ -187,12 +196,19 @@ function createPockets(runtime: RuntimeConfig): THREE.Group {
 }
 
 function createBall(id: BallPose["id"], radiusMm: number): THREE.Mesh {
-  const color = id === "cue" ? "#f4f0e4" : "#d9a441";
+  const color = id === "cue" ? "#f4f0e4" : id === "ghost" ? "#d7f3ff" : "#d9a441";
   const ball = new THREE.Mesh(
     new THREE.SphereGeometry(radiusMm, 32, 24),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.28, metalness: 0.05 }),
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.28,
+      metalness: 0.05,
+      transparent: id === "ghost",
+      opacity: id === "ghost" ? 0.38 : 1,
+    }),
   );
   ball.castShadow = false;
+  ball.visible = id !== "ghost";
   return ball;
 }
 
