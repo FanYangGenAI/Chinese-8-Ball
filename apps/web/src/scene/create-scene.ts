@@ -1,7 +1,7 @@
 import { pocketProfileById, type RuntimeConfig } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
 import { createTableMaterials, type TableMaterials } from "./materials";
-import { createJoyFurniture } from "./joy-furniture";
+import { createJoyFurniture, disposeFurnitureMaterials } from "./joy-furniture";
 import {
   extractCushionNosePaths,
   extractedJawNosesMatchContour,
@@ -32,17 +32,26 @@ export function createTableScene(
   runtime: RuntimeConfig,
 ): TableScene & {
   setOverlayVisible: (visible: boolean, focus?: OverlayFocus) => void;
-  setReviewVisibility: (options: { hideNet?: boolean; hideShade?: boolean }) => void;
+  setReviewVisibility: (options: {
+    hideNet?: boolean;
+    hideShade?: boolean;
+    hideBallShadows?: boolean;
+    orthoLighting?: boolean;
+  }) => void;
 } {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#16110e");
   scene.up.set(0, 0, 1);
 
-  const hemi = new THREE.HemisphereLight("#fff3dc", "#3a3228", 0.58);
-  const lamp = new THREE.RectAreaLight("#fff1d8", 8.4, 1900, 980);
+  const hemi = new THREE.HemisphereLight("#fff3dc", "#4a4036", 0.62);
+  const lamp = new THREE.RectAreaLight("#fff1d8", 4.4, 1900, 980);
   lamp.position.set(420, 280, runtime.table.clothFromFloorMm + 1480);
   lamp.lookAt(420, 280, runtime.table.clothFromFloorMm);
-  const key = new THREE.DirectionalLight("#fff4e4", 0.52);
+  const orthoKey = new THREE.DirectionalLight("#ffe8d2", 0.92);
+  orthoKey.position.set(420, 280, runtime.table.clothFromFloorMm + 2400);
+  orthoKey.target.position.set(420, 280, runtime.table.clothFromFloorMm);
+  orthoKey.visible = false;
+  const key = new THREE.DirectionalLight("#fff4e4", 0.46);
   key.position.set(180, -80, 2600);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
@@ -55,9 +64,11 @@ export function createTableScene(
   key.shadow.camera.right = 2200;
   key.shadow.camera.top = 2200;
   key.shadow.camera.bottom = -2200;
-  const fill = new THREE.DirectionalLight("#e7eef8", 0.16);
+  const fill = new THREE.DirectionalLight("#e7eef8", 0.18);
   fill.position.set(900, 700, 1400);
-  scene.add(hemi, lamp, key, fill);
+  const sideFill = new THREE.DirectionalLight("#ffe4cc", 0.34);
+  sideFill.position.set(1680, -260, 980);
+  scene.add(hemi, lamp, orthoKey, orthoKey.target, key, fill, sideFill);
 
   const materials = createTableMaterials();
   const root = new THREE.Group();
@@ -167,7 +178,12 @@ export function createTableScene(
       }
       overlay.visible = visible;
     },
-    setReviewVisibility: ({ hideNet = false, hideShade = false }) => {
+    setReviewVisibility: ({
+      hideNet = false,
+      hideShade = false,
+      hideBallShadows = false,
+      orthoLighting = false,
+    }) => {
       furniture.traverse((node) => {
         if (node.name === "pocket-net") {
           node.visible = !hideNet;
@@ -176,6 +192,16 @@ export function createTableScene(
           node.visible = !hideShade;
         }
       });
+      for (const [id, shadow] of ballShadows.entries()) {
+        const ball = ballMeshes.get(id);
+        shadow.visible =
+          !hideBallShadows &&
+          id !== "ghost" &&
+          Boolean(ball) &&
+          Math.hypot(ball?.position.x ?? 0, ball?.position.y ?? 0) < 1800;
+      }
+      lamp.visible = !orthoLighting;
+      orthoKey.visible = orthoLighting;
     },
     rebuildTable,
     setEnvironment: (texture) => {
@@ -185,6 +211,7 @@ export function createTableScene(
     dispose: () => {
       disposeGroup(root);
       materials.dispose();
+      disposeFurnitureMaterials();
     },
   };
 }

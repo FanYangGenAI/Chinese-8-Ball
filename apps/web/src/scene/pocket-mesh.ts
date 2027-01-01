@@ -275,7 +275,9 @@ function createCutBed(
   shape: THREE.Shape,
 ): THREE.Group {
   const group = new THREE.Group();
-  const cloth = new THREE.Mesh(extrudeShape(shape, 2), materials.cloth);
+  const clothGeometry = extrudeShape(shape, 2);
+  applyPlanarUVs(clothGeometry, 42);
+  const cloth = new THREE.Mesh(clothGeometry, materials.cloth);
   cloth.position.z = clothZ - 2;
   cloth.receiveShadow = true;
   cloth.castShadow = true;
@@ -338,10 +340,13 @@ function quarterClothShape(
   xMin: number,
 ): THREE.Shape {
   const a = runtime.table.halfLengthMm;
+  const b = runtime.table.halfWidthMm;
+  // Keep the cloth bed under the cushions so the rail seam cannot open a gap.
+  const underlapMm = 12;
   const points: Vec2[] = [
-    { x: xMin, y: 0 },
-    { x: a, y: 0 },
-    { x: a, y: corner.slateContour[0].y },
+    { x: xMin - underlapMm, y: -underlapMm },
+    { x: a + underlapMm, y: -underlapMm },
+    { x: a + underlapMm, y: corner.slateContour[0].y },
   ];
   appendPoints(points, corner.slateContour);
   appendPoints(
@@ -349,7 +354,7 @@ function quarterClothShape(
     linePoints(corner.slateContour[corner.slateContour.length - 1], side.slateContour[0], 20),
   );
   appendPoints(points, side.slateContour);
-  points.push({ x: xMin, y: runtime.table.halfWidthMm });
+  points.push({ x: xMin - underlapMm, y: b + underlapMm });
   return shapeFrom(points);
 }
 
@@ -363,10 +368,9 @@ function createCornerLeatherBody(
   railHeight: number,
   capRing: Vec2[],
 ): THREE.Mesh {
-  const mesh = new THREE.Mesh(
-    extrudeShape(shapeFrom(capRing), railHeight + 8),
-    material,
-  );
+  const geometry = extrudeShape(shapeFrom(capRing), railHeight + 8, 2.5);
+  applyLeatherUVs(geometry, 28);
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.position.z = clothZ;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -435,9 +439,6 @@ function createJawWrap(
   mesh.name = "corner-jaw-wrap";
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  const wrapMaterial = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone();
-  wrapMaterial.side = THREE.DoubleSide;
-  mesh.material = wrapMaterial;
   return mesh;
 }
 
@@ -537,7 +538,9 @@ function createLeatherCap(
   railHeight: number,
   shape: THREE.Shape,
 ): THREE.Mesh {
-  const mesh = new THREE.Mesh(extrudeShape(shape, LEATHER_THICKNESS_MM), material);
+  const geometry = extrudeShape(shape, LEATHER_THICKNESS_MM, 1.6);
+  applyLeatherUVs(geometry, 28);
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.position.z = clothZ + railHeight + 8.1;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -943,7 +946,7 @@ function nearestContourDistance(point: Vec2, contour: readonly Vec2[]): number {
 
 function sampleCushionProfile(railHeight: number): ProfilePoint[] {
   const keys: ProfilePoint[] = [
-    { u: 0, v: 0.4 },
+    { u: 0, v: -1.4 },
     { u: 0, v: railHeight * 0.28 },
     { u: 0, v: railHeight * 0.5 },
     { u: 2.2, v: railHeight * 0.68 },
@@ -954,7 +957,7 @@ function sampleCushionProfile(railHeight: number): ProfilePoint[] {
     { u: 30, v: railHeight * 0.8 },
     { u: 38, v: railHeight * 0.72 },
     { u: CUSHION_DEPTH_MM, v: 8 },
-    { u: CUSHION_DEPTH_MM, v: 0.4 },
+    { u: CUSHION_DEPTH_MM, v: -1.4 },
   ];
   const sampled: ProfilePoint[] = [];
   for (let i = 0; i < keys.length - 1; i += 1) {
@@ -971,14 +974,51 @@ function sampleCushionProfile(railHeight: number): ProfilePoint[] {
   return sampled;
 }
 
-function extrudeShape(shape: THREE.Shape, depth: number): THREE.BufferGeometry {
+function extrudeShape(
+  shape: THREE.Shape,
+  depth: number,
+  bevelMm = 0,
+): THREE.BufferGeometry {
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth,
-    bevelEnabled: false,
+    bevelEnabled: bevelMm > 0,
+    bevelThickness: bevelMm,
+    bevelSize: bevelMm,
+    bevelOffset: 0,
+    bevelSegments: 2,
     curveSegments: 24,
   });
   geometry.computeVertexNormals();
   return geometry;
+}
+
+function applyPlanarUVs(geometry: THREE.BufferGeometry, tileMm: number): void {
+  const position = geometry.getAttribute("position");
+  const uvs = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i += 1) {
+    uvs[i * 2] = position.getX(i) / tileMm;
+    uvs[i * 2 + 1] = position.getY(i) / tileMm;
+  }
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+}
+
+function applyLeatherUVs(geometry: THREE.BufferGeometry, tileMm: number): void {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const uvs = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i += 1) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    if (!normal || Math.abs(normal.getZ(i)) >= 0.55) {
+      uvs[i * 2] = x / tileMm;
+      uvs[i * 2 + 1] = y / tileMm;
+    } else {
+      uvs[i * 2] = (x + y) / tileMm;
+      uvs[i * 2 + 1] = z / tileMm;
+    }
+  }
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
 }
 
 function shapeFrom(points: Vec2[]): THREE.Shape {

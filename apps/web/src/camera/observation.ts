@@ -19,9 +19,8 @@ export type ViewState = {
 };
 
 export function defaultNaturalYawDeg(): number {
-  // Stand on the near long rail, offset from the table center so the default
-  // view is not parked on a potting line or aim line.
-  return -68;
+  // Stand off the quarter-table corner so both the corner and side pockets stay in frame.
+  return 28;
 }
 
 export function observationPose(

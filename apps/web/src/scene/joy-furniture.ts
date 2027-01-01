@@ -28,13 +28,14 @@ export function createFurnitureMaterials(): FurnitureMaterials {
       sheen: 0.28,
       sheenColor: new THREE.Color("#cfe8c4"),
       sheenRoughness: 0.86,
+      side: THREE.DoubleSide,
     }),
     wood: new THREE.MeshPhysicalMaterial({
       map: woodMap,
-      color: "#7a3b2c",
-      roughness: 0.46,
-      clearcoat: 0.22,
-      clearcoatRoughness: 0.48,
+      color: "#5c261c",
+      roughness: 0.62,
+      clearcoat: 0.04,
+      clearcoatRoughness: 0.74,
     }),
     apron: new THREE.MeshPhysicalMaterial({
       color: "#e4b9aa",
@@ -78,54 +79,86 @@ export function createFurnitureMaterials(): FurnitureMaterials {
   };
 }
 
+let cachedFurnitureMaterials: FurnitureMaterials | null = null;
+
+export function getFurnitureMaterials(): FurnitureMaterials {
+  if (!cachedFurnitureMaterials) {
+    cachedFurnitureMaterials = createFurnitureMaterials();
+  }
+  return cachedFurnitureMaterials;
+}
+
+export function disposeFurnitureMaterials(): void {
+  if (!cachedFurnitureMaterials) {
+    return;
+  }
+  for (const material of Object.values(cachedFurnitureMaterials)) {
+    if (material instanceof THREE.Material) {
+      const mapped = material as THREE.Material & { map?: THREE.Texture | null };
+      mapped.map?.dispose();
+      material.dispose();
+    }
+  }
+  cachedFurnitureMaterials = null;
+}
+
 export function createJoyFurniture(runtime: RuntimeConfig): THREE.Group {
-  const materials = createFurnitureMaterials();
-  return createQuarterPocketTable(runtime, materials);
+  return createQuarterPocketTable(runtime, getFurnitureMaterials());
 }
 
 function paintCloth(): THREE.CanvasTexture {
   return canvasTexture(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = "#17853c";
+    ctx.fillStyle = "#d7efd0";
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 28000; i += 1) {
-      ctx.fillStyle = `rgba(230, 245, 220, ${0.03 + Math.random() * 0.05})`;
-      ctx.fillRect(Math.random() * w, Math.random() * h, 1, 2.2);
+    for (let y = 0; y < h; y += 3) {
+      ctx.fillStyle = `rgba(18, 72, 28, ${0.08 + (y % 6) * 0.01})`;
+      ctx.fillRect(0, y, w, 1);
     }
-    for (let i = 0; i < 16000; i += 1) {
-      ctx.fillStyle = `rgba(8, 40, 16, ${0.04 + Math.random() * 0.05})`;
-      ctx.fillRect(Math.random() * w, Math.random() * h, 1.1, 1.1);
+    for (let i = 0; i < 22000; i += 1) {
+      ctx.fillStyle = `rgba(255, 255, 245, ${0.12 + Math.random() * 0.16})`;
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1.2, 2.6);
     }
-  }, 14, 8);
+    for (let i = 0; i < 18000; i += 1) {
+      ctx.fillStyle = `rgba(12, 48, 18, ${0.14 + Math.random() * 0.16})`;
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1.3, 1.3);
+    }
+  }, 1, 1);
 }
 
 function paintLeather(): THREE.CanvasTexture {
   return canvasTexture(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = "#efe4d2";
+    ctx.fillStyle = "#f3eadc";
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 5000; i += 1) {
-      const shade = 190 + Math.floor(Math.random() * 40);
-      ctx.fillStyle = `rgba(${shade}, ${shade - 12}, ${shade - 28}, 0.12)`;
-      ctx.fillRect(Math.random() * w, Math.random() * h, 1.4, 1.1);
+    for (let i = 0; i < 7000; i += 1) {
+      const shade = 150 + Math.floor(Math.random() * 50);
+      ctx.fillStyle = `rgba(${shade}, ${shade - 18}, ${shade - 36}, 0.28)`;
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1.8, 1.4);
     }
-  }, 4, 4);
+    for (let i = 0; i < 1800; i += 1) {
+      ctx.fillStyle = "rgba(120, 96, 72, 0.18)";
+      ctx.beginPath();
+      ctx.arc(Math.random() * w, Math.random() * h, 1.2 + Math.random() * 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, 1, 1);
 }
 
 function paintWood(): THREE.CanvasTexture {
   return canvasTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = "#7a3d2e";
+    ctx.fillStyle = "#8a4030";
     ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 1) {
       const wave = Math.sin(y / 11) * 6 + Math.sin(y / 29) * 4;
-      ctx.strokeStyle = `rgba(92, 42, 30, ${0.16 + ((y + wave) % 7) / 36})`;
+      ctx.strokeStyle = `rgba(72, 28, 20, ${0.28 + ((y + wave) % 7) / 28})`;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(w, y + wave * 0.12);
       ctx.stroke();
     }
-    for (let i = 0; i < 16; i += 1) {
-      ctx.strokeStyle = "rgba(58, 24, 18, 0.18)";
+    for (let i = 0; i < 18; i += 1) {
+      ctx.strokeStyle = "rgba(42, 16, 12, 0.34)";
       ctx.beginPath();
-      const y = 10 + i * 15;
+      const y = 8 + i * 14;
       ctx.moveTo(0, y);
       ctx.bezierCurveTo(w * 0.28, y + 3, w * 0.72, y - 2, w, y + 1);
       ctx.stroke();

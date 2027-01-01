@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pocketAimPoint } from "../src/pockets.js";
 import {
   CUSHION_DEPTH_MM,
+  compactClosedContour,
   contourSelfIntersects,
   cornerPocketGeometryLegal,
   offsetContourByNormal,
@@ -339,6 +340,18 @@ describe("shared pocket profiles", () => {
     expect(contourSelfIntersects(visual, true)).toBe(false);
     expect(corner.leatherContour[0].x).toBeCloseTo(1316, 5);
     expect(cornerPocketGeometryLegal(DEFAULT_TABLE)).toBe(true);
+    const open = visual.slice(0, -1);
+    for (let i = 0; i < open.length; i += 1) {
+      const prev = open[(i - 1 + open.length) % open.length];
+      const point = open[i];
+      const next = open[(i + 1) % open.length];
+      expect(Math.hypot(point.x - prev.x, point.y - prev.y)).toBeGreaterThanOrEqual(0.45);
+      const area =
+        Math.abs((point.x - prev.x) * (next.y - prev.y) - (point.y - prev.y) * (next.x - prev.x)) *
+        0.5;
+      expect(area).toBeGreaterThanOrEqual(0.04);
+    }
+    expect(compactClosedContour(visual).length).toBe(open.length);
   });
 
   it("closes the net mouth with slate, leather, and side transitions", () => {

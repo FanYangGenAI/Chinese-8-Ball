@@ -824,10 +824,54 @@ export function filletClosedContour(
     }
     appendPoints(result, [end]);
   }
-  if (result.length > 0) {
-    result.push({ x: result[0].x, y: result[0].y });
+  const cleaned = compactClosedContour(result, 0.45, 0.04);
+  if (cleaned.length > 0) {
+    cleaned.push({ x: cleaned[0].x, y: cleaned[0].y });
   }
-  return result;
+  return cleaned;
+}
+
+export function compactClosedContour(
+  path: readonly Vec2[],
+  minDistanceMm = 0.45,
+  minAreaMm2 = 0.04,
+): Vec2[] {
+  const open =
+    path.length > 1 && distanceSq(path[0], path[path.length - 1]) < 1e-8
+      ? path.slice(0, -1)
+      : [...path];
+  const spaced: Vec2[] = [];
+  for (const point of open) {
+    const prev = spaced[spaced.length - 1];
+    if (!prev || Math.hypot(point.x - prev.x, point.y - prev.y) >= minDistanceMm) {
+      spaced.push({ x: point.x, y: point.y });
+    }
+  }
+  if (
+    spaced.length > 2 &&
+    Math.hypot(spaced[0].x - spaced[spaced.length - 1].x, spaced[0].y - spaced[spaced.length - 1].y) <
+      minDistanceMm
+  ) {
+    spaced.pop();
+  }
+  let changed = true;
+  while (changed && spaced.length > 3) {
+    changed = false;
+    for (let i = 0; i < spaced.length; i += 1) {
+      const prev = spaced[(i - 1 + spaced.length) % spaced.length];
+      const point = spaced[i];
+      const next = spaced[(i + 1) % spaced.length];
+      const area = Math.abs(
+        (point.x - prev.x) * (next.y - prev.y) - (point.y - prev.y) * (next.x - prev.x),
+      ) * 0.5;
+      if (area < minAreaMm2) {
+        spaced.splice(i, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return spaced;
 }
 
 export function visualLeatherCapRing(profile: PocketProfile): Vec2[] {
@@ -841,10 +885,16 @@ export function visualLeatherCapRing(profile: PocketProfile): Vec2[] {
 export function cornerPocketGeometryLegal(table: TableConfig): boolean {
   try {
     const profile = buildStandardCornerProfile(table);
+    const clothSide = {
+      x: profile.openingCenter.x + profile.inwardNormal.x * 80,
+      y: profile.openingCenter.y + profile.inwardNormal.y * 80,
+    };
+    const throat = offsetContourByNormalTapered(profile.leatherContour, -7, clothSide, 12);
     return (
       !contourSelfIntersects(profile.leatherContour) &&
       !contourSelfIntersects(profile.leatherOuterContour) &&
-      !contourSelfIntersects(profile.leatherCapRing, true)
+      !contourSelfIntersects(profile.leatherCapRing, true) &&
+      !contourSelfIntersects(throat)
     );
   } catch {
     return false;

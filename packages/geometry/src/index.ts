@@ -100,6 +100,7 @@ export type {
   CushionSweepJaw,
 } from "./cushion-loft.js";
 export {
+  compactClosedContour,
   contourSelfIntersects,
   contourTangents,
   cornerPocketGeometryLegal,

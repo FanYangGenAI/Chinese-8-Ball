@@ -154,6 +154,40 @@ describe("config resolution", () => {
     expect(cornerPocketGeometryLegal(runtime.table)).toBe(true);
   });
 
+  it("rejects leather combinations that make the throat cloth self-intersect", () => {
+    const illegal = resolveTableConfig({
+      units: "mm",
+      playing_surface: { length: 2540, width: 1260 },
+      pockets: {
+        mouth_width: 85,
+        corner: {
+          leather_radius_mm: 80,
+          leather_center_offset_mm: 75,
+          leather_end_width_mm: 90,
+        },
+      },
+    });
+    expect(illegal.cornerLeatherRadiusMm).toBe(80);
+    expect(cornerPocketGeometryLegal(illegal)).toBe(false);
+    const runtime = resolveRuntimeConfig({
+      table: {
+        units: "mm",
+        playing_surface: { length: 2540, width: 1260 },
+        pockets: {
+          mouth_width: 85,
+          corner: {
+            leather_radius_mm: 80,
+            leather_center_offset_mm: 75,
+            leather_end_width_mm: 90,
+          },
+        },
+      },
+    });
+    expect(runtime.table.cornerLeatherRadiusMm).toBe(48);
+    expect(runtime.table.usedFallback).toBe(true);
+    expect(cornerPocketGeometryLegal(runtime.table)).toBe(true);
+  });
+
   it("keeps custom pocket YAML values when only table width changes", () => {
     const custom = resolveRuntimeConfig({
       table: {

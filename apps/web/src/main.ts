@@ -21,8 +21,8 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import "./style.css";
 
 const LAYOUT = {
-  cue: { x: -420, y: -180 },
-  object: { x: 360, y: 140 },
+  cue: { x: 420, y: 210 },
+  object: { x: 760, y: 340 },
   pocketId: "top-right" as PocketId,
 };
 
@@ -348,6 +348,7 @@ function renderModes(): void {
       inspect = null;
       renderModes();
       renderInspect();
+      refreshBalls();
       render();
     });
   });
@@ -482,11 +483,7 @@ function render(): void {
     camera.near = 20;
     camera.far = 20000;
     camera.position.set(pose.eye.x, pose.eye.y, pose.eye.z);
-    camera.lookAt(
-      cueSide ? pocket.openingCenter.x : pose.target.x,
-      cueSide ? pocket.openingCenter.y : pose.target.y,
-      cueSide ? runtime.table.clothFromFloorMm + 8 : pose.target.z,
-    );
+    camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
     camera.updateProjectionMatrix();
   } else if (inspect) {
     applyInspectCamera(camera, runtime, inspect);
@@ -497,6 +494,8 @@ function render(): void {
   tableScene.setReviewVisibility({
     hideNet: inspect === "corner-ortho-solid",
     hideShade: inspect === "corner-ortho-solid",
+    hideBallShadows: inspect === "corner-ortho-solid",
+    orthoLighting: Boolean(overlayFocus) || orthoCorner,
   });
   rendererA.shadowMap.enabled = inspect !== "corner-ortho-solid";
   rendererA.render(tableScene.scene, activeCamera);
