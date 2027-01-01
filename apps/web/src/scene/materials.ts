@@ -4,6 +4,7 @@ export type TableMaterials = {
   cloth: THREE.MeshPhysicalMaterial;
   wood: THREE.MeshPhysicalMaterial;
   apron: THREE.MeshPhysicalMaterial;
+  apronDark: THREE.MeshPhysicalMaterial;
   trim: THREE.MeshPhysicalMaterial;
   leather: THREE.MeshStandardMaterial;
   net: THREE.MeshStandardMaterial;
@@ -27,6 +28,11 @@ export function createTableMaterials(): TableMaterials {
   woodMap.wrapT = THREE.RepeatWrapping;
   woodMap.repeat.set(3, 1);
 
+  const netMap = canvasTexture(drawNet, 256, 256);
+  netMap.wrapS = THREE.RepeatWrapping;
+  netMap.wrapT = THREE.RepeatWrapping;
+  netMap.repeat.set(3, 2);
+
   const carpetMap = canvasTexture(drawCarpet, 512, 512);
   carpetMap.wrapS = THREE.RepeatWrapping;
   carpetMap.wrapT = THREE.RepeatWrapping;
@@ -34,55 +40,62 @@ export function createTableMaterials(): TableMaterials {
 
   const cloth = new THREE.MeshPhysicalMaterial({
     map: clothMap,
-    color: "#18c44a",
-    roughness: 0.78,
-    sheen: 0.55,
+    color: "#1bc44c",
+    roughness: 0.8,
+    sheen: 0.45,
     sheenColor: new THREE.Color("#d8ffd0"),
-    sheenRoughness: 0.7,
-    envMapIntensity: 0.35,
+    sheenRoughness: 0.72,
+    envMapIntensity: 0.28,
   });
   const wood = new THREE.MeshPhysicalMaterial({
     map: woodMap,
-    color: "#6b1812",
-    roughness: 0.55,
-    metalness: 0.02,
-    clearcoat: 0.18,
-    clearcoatRoughness: 0.4,
-    envMapIntensity: 0.25,
+    color: "#2a1812",
+    roughness: 0.34,
+    metalness: 0.04,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 0.22,
   });
   const apron = new THREE.MeshPhysicalMaterial({
-    map: woodMap,
-    color: "#5a1814",
-    roughness: 0.34,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.35,
-    envMapIntensity: 0.25,
-  });
-  const trim = new THREE.MeshPhysicalMaterial({
-    color: "#c9a56a",
-    roughness: 0.42,
-    metalness: 0.08,
-    clearcoat: 0.35,
-  });
-  const leather = new THREE.MeshStandardMaterial({
-    color: "#e8d2a8",
-    roughness: 0.7,
+    color: "#e2b7a8",
+    roughness: 0.46,
+    clearcoat: 0.2,
     envMapIntensity: 0.2,
   });
+  const apronDark = new THREE.MeshPhysicalMaterial({
+    map: woodMap,
+    color: "#241510",
+    roughness: 0.4,
+    clearcoat: 0.28,
+    envMapIntensity: 0.18,
+  });
+  const trim = new THREE.MeshPhysicalMaterial({
+    color: "#edd4c8",
+    roughness: 0.4,
+    clearcoat: 0.25,
+    envMapIntensity: 0.2,
+  });
+  const leather = new THREE.MeshStandardMaterial({
+    color: "#d9c29a",
+    roughness: 0.68,
+    envMapIntensity: 0.16,
+  });
   const net = new THREE.MeshStandardMaterial({
-    color: "#f3f1ea",
-    roughness: 0.9,
+    map: netMap,
+    color: "#f7f5ef",
+    roughness: 0.88,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.92,
+    alphaTest: 0.2,
+    envMapIntensity: 0.1,
   });
   const gold = new THREE.MeshStandardMaterial({
-    color: "#c6a15a",
-    roughness: 0.32,
-    metalness: 0.72,
+    color: "#b08a4a",
+    roughness: 0.38,
+    metalness: 0.65,
   });
   const hole = new THREE.MeshStandardMaterial({
-    color: "#070707",
+    color: "#0a0a0a",
     roughness: 1,
   });
   const carpet = new THREE.MeshStandardMaterial({
@@ -114,6 +127,7 @@ export function createTableMaterials(): TableMaterials {
     cloth,
     wood,
     apron,
+    apronDark,
     trim,
     leather,
     net,
@@ -124,12 +138,13 @@ export function createTableMaterials(): TableMaterials {
     object,
     ghost,
   ];
-  const textures = [clothMap, woodMap, carpetMap];
+  const textures = [clothMap, woodMap, netMap, carpetMap];
 
   return {
     cloth,
     wood,
     apron,
+    apronDark,
     trim,
     leather,
     net,
@@ -175,11 +190,11 @@ function drawCloth(
   width: number,
   height: number,
 ): void {
-  ctx.fillStyle = "#14b83e";
+  ctx.fillStyle = "#16b842";
   ctx.fillRect(0, 0, width, height);
   for (let i = 0; i < 9000; i += 1) {
     const shade = 150 + Math.floor(Math.random() * 70);
-    ctx.fillStyle = `rgba(${shade - 40}, ${shade + 40}, ${shade - 50}, 0.18)`;
+    ctx.fillStyle = `rgba(${shade - 40}, ${shade + 40}, ${shade - 50}, 0.16)`;
     ctx.fillRect(Math.random() * width, Math.random() * height, 1.2, 2.4);
   }
 }
@@ -189,14 +204,31 @@ function drawWood(
   width: number,
   height: number,
 ): void {
-  ctx.fillStyle = "#7c1d16";
+  ctx.fillStyle = "#2c1a14";
   ctx.fillRect(0, 0, width, height);
   for (let y = 0; y < height; y += 1) {
-    const wave = Math.sin(y * 0.07) * 10 + Math.sin(y * 0.021) * 18;
-    ctx.fillStyle = `rgba(40, 10, 8, ${0.08 + (y % 17) / 180})`;
+    ctx.fillStyle = `rgba(12, 6, 4, ${0.08 + (y % 13) / 160})`;
     ctx.fillRect(0, y, width, 1);
-    ctx.fillStyle = "rgba(180, 90, 60, 0.05)";
-    ctx.fillRect(wave + 40, y, 80, 1);
+  }
+}
+
+function drawNet(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+): void {
+  ctx.clearRect(0, 0, width, height);
+  ctx.strokeStyle = "rgba(245, 242, 234, 0.95)";
+  ctx.lineWidth = 3;
+  for (let i = -height; i < width + height; i += 18) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + height, height);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i, height);
+    ctx.lineTo(i + height, 0);
+    ctx.stroke();
   }
 }
 

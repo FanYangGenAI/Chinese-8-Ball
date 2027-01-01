@@ -87,7 +87,7 @@ function createCushions(
     );
     const midX = (segment.start.x + segment.end.x) / 2;
     const midY = (segment.start.y + segment.end.y) / 2;
-    const cushionDepth = 46;
+    const cushionDepth = 48;
 
     const cushion = new THREE.Mesh(
       new THREE.BoxGeometry(
@@ -107,32 +107,48 @@ function createCushions(
     group.add(cushion);
 
     const nose = new THREE.Mesh(
-      new THREE.CylinderGeometry(7, 7, length, 12),
+      new THREE.CylinderGeometry(8, 8, length, 14),
       materials.cloth,
     );
     if (alongX) {
       nose.rotation.z = Math.PI / 2;
     }
-    nose.position.set(midX, midY, clothZ + railHeight - 7);
+    nose.position.set(midX, midY, clothZ + railHeight - 8);
     group.add(nose);
 
-    const woodDepth = Math.max(railDepth - 28, 70);
-    const wood = new THREE.Mesh(
+    const woodDepth = Math.max(railDepth - cushionDepth, 72);
+    const woodTop = new THREE.Mesh(
       new THREE.BoxGeometry(
         alongX ? length : woodDepth,
         alongX ? woodDepth : length,
-        16,
+        18,
       ),
       materials.wood,
     );
-    wood.position.set(
-      midX + outward.x * (28 + woodDepth / 2),
-      midY + outward.y * (28 + woodDepth / 2),
-      clothZ + railHeight + 2,
+    woodTop.position.set(
+      midX + outward.x * (cushionDepth + woodDepth / 2),
+      midY + outward.y * (cushionDepth + woodDepth / 2),
+      clothZ + railHeight + 1,
     );
-    wood.castShadow = true;
-    wood.receiveShadow = true;
-    group.add(wood);
+    woodTop.castShadow = true;
+    woodTop.receiveShadow = true;
+    group.add(woodTop);
+
+    const fascia = new THREE.Mesh(
+      new THREE.BoxGeometry(
+        alongX ? length : 16,
+        alongX ? 16 : length,
+        52,
+      ),
+      materials.wood,
+    );
+    fascia.position.set(
+      midX + outward.x * (railDepth - 8),
+      midY + outward.y * (railDepth - 8),
+      clothZ + railHeight - 18,
+    );
+    fascia.castShadow = true;
+    group.add(fascia);
   }
   return group;
 }
@@ -147,32 +163,39 @@ function createCabinet(
   const group = new THREE.Group();
   const outerL = runtime.table.lengthMm + railX * 2;
   const outerW = runtime.table.widthMm + railY * 2;
-  const apronTop = clothZ - 8;
-  const darkHeight = 150;
-  const trimHeight = 36;
-  const dark = new THREE.Mesh(
-    new THREE.BoxGeometry(outerL - 8, outerW - 8, darkHeight),
+  const top = clothZ - 18;
+
+  const railSkirt = new THREE.Mesh(
+    new THREE.BoxGeometry(outerL, outerW, 36),
+    materials.wood,
+  );
+  railSkirt.position.z = top - 18;
+  railSkirt.castShadow = true;
+  group.add(railSkirt);
+
+  const pinkBand = new THREE.Mesh(
+    new THREE.BoxGeometry(outerL - 10, outerW - 10, 42),
     materials.apron,
   );
-  dark.position.z = apronTop - darkHeight / 2;
-  dark.castShadow = true;
-  dark.receiveShadow = true;
-  group.add(dark);
+  pinkBand.position.z = top - 57;
+  pinkBand.castShadow = true;
+  group.add(pinkBand);
 
-  const trim = new THREE.Mesh(
-    new THREE.BoxGeometry(outerL + 6, outerW + 6, trimHeight),
-    materials.trim,
+  const darkPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(outerL - 18, outerW - 18, 118),
+    materials.apronDark,
   );
-  trim.position.z = apronTop - darkHeight - trimHeight / 2;
-  trim.castShadow = true;
-  group.add(trim);
+  darkPanel.position.z = top - 137;
+  darkPanel.castShadow = true;
+  darkPanel.receiveShadow = true;
+  group.add(darkPanel);
 
-  const skirt = new THREE.Mesh(
-    new THREE.BoxGeometry(outerL - 40, outerW - 40, 28),
+  const bottomTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(outerL - 8, outerW - 8, 28),
     materials.apron,
   );
-  skirt.position.z = apronTop - darkHeight - trimHeight - 14;
-  group.add(skirt);
+  bottomTrim.position.z = top - 210;
+  group.add(bottomTrim);
   return group;
 }
 
@@ -182,9 +205,9 @@ function createLegs(
   clothZ: number,
 ): THREE.Group {
   const group = new THREE.Group();
-  const legTop = clothZ - 200;
-  const x = runtime.table.outerLengthMm / 2 - 110;
-  const y = runtime.table.outerWidthMm / 2 - 110;
+  const legTop = clothZ - 228;
+  const x = runtime.table.outerLengthMm / 2 - 120;
+  const y = runtime.table.outerWidthMm / 2 - 120;
   const positions: Array<[number, number]> = [
     [x, y],
     [x, -y],
@@ -216,67 +239,47 @@ function createPockets(
       x: -pocket.inwardNormal.x,
       y: -pocket.inwardNormal.y,
     };
-    const railDepth = pocket.kind === "side" ? railY : Math.min(railX, railY);
-    const hole = new THREE.Mesh(
-      new THREE.CylinderGeometry(mouth * 0.42, mouth * 0.28, 90, 24),
+    const railDepth = pocket.kind === "side" ? railY : Math.hypot(railX, railY) * 0.55;
+    const mouthX = pocket.aimPoint.x + outward.x * 10;
+    const mouthY = pocket.aimPoint.y + outward.y * 10;
+
+    const well = new THREE.Mesh(
+      new THREE.CylinderGeometry(mouth * 0.42, mouth * 0.3, 90, 28),
       materials.hole,
     );
-    hole.rotation.x = Math.PI / 2;
-    hole.position.set(
-      pocket.aimPoint.x + outward.x * 8,
-      pocket.aimPoint.y + outward.y * 8,
-      clothZ - 28,
-    );
-    group.add(hole);
+    well.rotation.x = Math.PI / 2;
+    well.position.set(mouthX, mouthY, clothZ - 28);
+    group.add(well);
 
-    const leather = new THREE.Mesh(
-      new THREE.TorusGeometry(mouth * 0.5, 14, 12, 28, Math.PI * 1.25),
+    const lip = new THREE.Mesh(
+      new THREE.TorusGeometry(mouth * 0.42, 6, 10, 28),
       materials.leather,
     );
-    leather.rotation.x = Math.PI / 2;
-    leather.rotation.z = Math.atan2(outward.y, outward.x) - Math.PI * 0.62;
-    leather.position.set(
-      pocket.aimPoint.x + outward.x * (railDepth * 0.38),
-      pocket.aimPoint.y + outward.y * (railDepth * 0.38),
-      clothZ + 4,
-    );
-    leather.castShadow = true;
-    group.add(leather);
-
-    const hood = new THREE.Mesh(
-      new THREE.CylinderGeometry(mouth * 0.52, mouth * 0.46, 18, 24, 1, true, 0, Math.PI * 1.2),
-      materials.leather,
-    );
-    hood.rotation.x = Math.PI / 2;
-    hood.rotation.z = Math.atan2(outward.y, outward.x);
-    hood.position.set(
-      pocket.aimPoint.x + outward.x * (railDepth * 0.46),
-      pocket.aimPoint.y + outward.y * (railDepth * 0.46),
-      clothZ - 4,
-    );
-    group.add(hood);
+    lip.rotation.x = Math.PI / 2;
+    lip.position.set(mouthX, mouthY, clothZ + 1);
+    group.add(lip);
 
     const net = new THREE.Mesh(
-      new THREE.CylinderGeometry(mouth * 0.42, mouth * 0.2, 130, 18, 1, true),
+      new THREE.CylinderGeometry(mouth * 0.4, mouth * 0.16, 170, 22, 1, true),
       materials.net,
     );
     net.rotation.x = Math.PI / 2;
     net.position.set(
-      pocket.aimPoint.x + outward.x * (railDepth * 0.52),
-      pocket.aimPoint.y + outward.y * (railDepth * 0.52),
-      clothZ - 78,
+      pocket.aimPoint.x + outward.x * (railDepth + 18),
+      pocket.aimPoint.y + outward.y * (railDepth + 18),
+      clothZ - 108,
     );
     group.add(net);
 
     const iron = new THREE.Mesh(
-      new THREE.TorusGeometry(mouth * 0.38, 4, 8, 20),
+      new THREE.TorusGeometry(mouth * 0.34, 3.5, 8, 18),
       materials.gold,
     );
     iron.rotation.x = Math.PI / 2;
     iron.position.set(
-      pocket.aimPoint.x + outward.x * (railDepth * 0.48),
-      pocket.aimPoint.y + outward.y * (railDepth * 0.48),
-      clothZ - 36,
+      pocket.aimPoint.x + outward.x * (railDepth * 0.58),
+      pocket.aimPoint.y + outward.y * (railDepth * 0.58),
+      clothZ - 28,
     );
     group.add(iron);
 
@@ -285,7 +288,7 @@ function createPockets(
         continue;
       }
       const knuckle = new THREE.Mesh(
-        new THREE.CylinderGeometry(jaw.radiusMm, jaw.radiusMm, railHeight, 18),
+        new THREE.CylinderGeometry(jaw.radiusMm + 2, jaw.radiusMm + 2, railHeight, 18),
         materials.cloth,
       );
       knuckle.rotation.x = Math.PI / 2;
@@ -301,21 +304,21 @@ function createLeg(material: THREE.Material, height: number): THREE.Mesh {
   const scale = height / 420;
   const points = [
     [0, 0],
-    [54, 0],
-    [58, 16],
-    [42, 42],
-    [50, 78],
-    [36, 120],
-    [48, 168],
-    [34, 214],
-    [46, 262],
-    [32, 312],
-    [44, 360],
-    [60, 392],
-    [62, 420],
+    [50, 0],
+    [56, 18],
+    [40, 48],
+    [52, 86],
+    [36, 128],
+    [50, 176],
+    [34, 222],
+    [48, 270],
+    [32, 318],
+    [46, 362],
+    [62, 392],
+    [64, 420],
     [0, 420],
   ].map(([x, y]) => new THREE.Vector2(x * scale, y * scale));
-  const leg = new THREE.Mesh(new THREE.LatheGeometry(points, 20), material);
+  const leg = new THREE.Mesh(new THREE.LatheGeometry(points, 22), material);
   leg.rotation.x = Math.PI / 2;
   leg.castShadow = true;
   return leg;
