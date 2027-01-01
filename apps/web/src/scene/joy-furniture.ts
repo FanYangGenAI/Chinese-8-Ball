@@ -23,7 +23,7 @@ export function createFurnitureMaterials(): FurnitureMaterials {
   return {
     cloth: new THREE.MeshPhysicalMaterial({
       map: clothMap,
-      color: "#1a9a42",
+      color: "#147a36",
       roughness: 0.92,
       sheen: 0.28,
       sheenColor: new THREE.Color("#cfe8c4"),
@@ -32,10 +32,10 @@ export function createFurnitureMaterials(): FurnitureMaterials {
     }),
     wood: new THREE.MeshPhysicalMaterial({
       map: woodMap,
-      color: "#5c261c",
-      roughness: 0.62,
-      clearcoat: 0.04,
-      clearcoatRoughness: 0.74,
+      color: "#8d2c1d",
+      roughness: 0.58,
+      clearcoat: 0.03,
+      clearcoatRoughness: 0.78,
     }),
     apron: new THREE.MeshPhysicalMaterial({
       color: "#e4b9aa",
@@ -145,7 +145,7 @@ function paintLeather(): THREE.CanvasTexture {
 
 function paintWood(): THREE.CanvasTexture {
   return canvasTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = "#8a4030";
+    ctx.fillStyle = "#b44532";
     ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 1) {
       const wave = Math.sin(y / 11) * 6 + Math.sin(y / 29) * 4;

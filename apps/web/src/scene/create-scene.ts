@@ -44,7 +44,7 @@ export function createTableScene(
   scene.up.set(0, 0, 1);
 
   const hemi = new THREE.HemisphereLight("#fff3dc", "#4a4036", 0.62);
-  const lamp = new THREE.RectAreaLight("#fff1d8", 4.4, 1900, 980);
+  const lamp = new THREE.RectAreaLight("#fff1d8", 3.3, 1900, 980);
   lamp.position.set(420, 280, runtime.table.clothFromFloorMm + 1480);
   lamp.lookAt(420, 280, runtime.table.clothFromFloorMm);
   const orthoKey = new THREE.DirectionalLight("#ffe8d2", 0.92);
@@ -68,7 +68,28 @@ export function createTableScene(
   fill.position.set(900, 700, 1400);
   const sideFill = new THREE.DirectionalLight("#ffe4cc", 0.34);
   sideFill.position.set(1680, -260, 980);
-  scene.add(hemi, lamp, orthoKey, orthoKey.target, key, fill, sideFill);
+  const innerFill = new THREE.DirectionalLight("#ffdcc8", 1.15);
+  innerFill.position.set(640, 40, runtime.table.clothFromFloorMm + 360);
+  innerFill.target.position.set(640, 760, runtime.table.clothFromFloorMm + 18);
+  const innerFillShort = new THREE.DirectionalLight("#ffdcc8", 0.95);
+  innerFillShort.position.set(860, 280, runtime.table.clothFromFloorMm + 340);
+  innerFillShort.target.position.set(1360, 280, runtime.table.clothFromFloorMm + 18);
+  const tableFill = new THREE.PointLight("#ffe2cc", 18, 2200, 1.6);
+  tableFill.position.set(860, 360, runtime.table.clothFromFloorMm + 260);
+  scene.add(
+    hemi,
+    lamp,
+    orthoKey,
+    orthoKey.target,
+    key,
+    fill,
+    sideFill,
+    innerFill,
+    innerFill.target,
+    innerFillShort,
+    innerFillShort.target,
+    tableFill,
+  );
 
   const materials = createTableMaterials();
   const root = new THREE.Group();

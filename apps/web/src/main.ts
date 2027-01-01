@@ -14,17 +14,14 @@ import {
   type ViewState,
 } from "./camera/observation";
 import { loadBrowserRuntimeConfig } from "./config/load-runtime";
+import { DEFAULT_QUARTER_LAYOUT } from "./training-layout";
 import { createTableScene } from "./scene/create-scene";
 import { createGlbTableScene } from "./scene/scheme-glb";
 import { createBabylonTableView } from "./scene/scheme-babylon";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import "./style.css";
 
-const LAYOUT = {
-  cue: { x: 420, y: 210 },
-  object: { x: 760, y: 340 },
-  pocketId: "top-right" as PocketId,
-};
+const LAYOUT = DEFAULT_QUARTER_LAYOUT;
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -65,6 +62,7 @@ let inspect:
   | "corner-ortho-net"
   | "corner-angle-ball"
   | "corner-outer"
+  | "quarter-overview"
   | null = "corner-ortho-solid";
 const tableScene = createTableScene(runtime);
 const initialShot = shotGeometry(
@@ -304,6 +302,7 @@ function renderInspect(): void {
     { id: "side-cue-stance", label: "中袋母球侧站位" },
     { id: "overlay-corner", label: "角袋正交核对" },
     { id: "overlay-side", label: "中袋正交核对" },
+    { id: "quarter-overview", label: "整体检查" },
   ];
   host.innerHTML = items
     .map(
@@ -601,6 +600,10 @@ function applyInspectCamera(
       pocket.openingCenter.y + outward.y * 70,
       clothZ + 18,
     );
+  } else if (mode === "quarter-overview") {
+    targetCamera.fov = 42;
+    targetCamera.position.set(-40, -1080, clothZ + 1520);
+    targetCamera.lookAt(620, 300, clothZ);
   } else if (mode.endsWith("natural") || mode.endsWith("ball")) {
     targetCamera.fov = 32;
     targetCamera.position.set(aim.x - 240, aim.y - 300, clothZ + 520);

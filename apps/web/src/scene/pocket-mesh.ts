@@ -83,14 +83,21 @@ export function createQuarterPocketTable(
   );
   shortWood.name = "wood-rails";
   root.add(shortWood);
-  const sideCap = createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(side));
+  const sideCap = createLeatherCap(
+    materials.leather,
+    clothZ,
+    railHeight,
+    localLeatherShape(side),
+    side.leatherCapRing,
+  );
   sideCap.name = "side-leather-cap";
   root.add(sideCap);
+  const cornerRing = visualLeatherCapRing(corner);
   const cornerCap = createCornerLeatherBody(
     materials.leather,
     clothZ,
     railHeight,
-    visualLeatherCapRing(corner),
+    cornerRing,
   );
   cornerCap.name = "corner-leather-cap";
   root.add(cornerCap);
@@ -153,6 +160,62 @@ export function createQuarterPocketTable(
   root.add(sideShade);
   assertQuarterMeshIntegrity(root);
   return root;
+}
+
+export type LeatherMeshMetrics = {
+  cornerInnerRadiusMm: number;
+  cornerTopMm: number;
+  cornerBottomMm: number;
+  cornerExpectedTopMm: number;
+  sideCapTopMm: number;
+  sideCapBottomMm: number;
+  sideCapExpectedTopMm: number;
+  sideCapExpectedBottomMm: number;
+  leatherDegenerateTriangles: number;
+};
+
+export function measurePocketLeatherMeshes(
+  root: THREE.Object3D,
+  runtime: RuntimeConfig,
+): LeatherMeshMetrics {
+  const clothZ = runtime.table.clothFromFloorMm;
+  const railHeight = Math.max(
+    runtime.table.cushionTopFromFloorMm - clothZ,
+    runtime.table.cushionNoseFallbackMm,
+  );
+  const corner = pocketProfileById("top-right", runtime.table);
+  const outward = {
+    x: -corner.inwardNormal.x,
+    y: -corner.inwardNormal.y,
+  };
+  const leatherCenter = {
+    x: corner.openingCenter.x + outward.x * runtime.table.cornerLeatherCenterOffsetMm,
+    y: corner.openingCenter.y + outward.y * runtime.table.cornerLeatherCenterOffsetMm,
+  };
+  const leatherArc = corner.leatherContour.filter(
+    (point) =>
+      Math.abs(
+        Math.hypot(point.x - leatherCenter.x, point.y - leatherCenter.y) -
+          runtime.table.cornerLeatherRadiusMm,
+      ) < 0.4,
+  );
+  const cornerMesh = namedMesh(root, "corner-leather-cap");
+  const sideMesh = namedMesh(root, "side-leather-cap");
+  const cornerBox = worldBox(cornerMesh);
+  const sideBox = worldBox(sideMesh);
+  return {
+    cornerInnerRadiusMm: measureInnerRadiusMm(cornerMesh, leatherArc, leatherCenter),
+    cornerTopMm: cornerBox.max.z,
+    cornerBottomMm: cornerBox.min.z,
+    cornerExpectedTopMm: clothZ + railHeight + 8,
+    sideCapTopMm: sideBox.max.z,
+    sideCapBottomMm: sideBox.min.z,
+    sideCapExpectedTopMm: clothZ + railHeight + 8.1 + LEATHER_THICKNESS_MM,
+    sideCapExpectedBottomMm: clothZ + railHeight + 8.1,
+    leatherDegenerateTriangles:
+      inspectMeshIntegrity(cornerMesh.geometry).degenerateTriangles +
+      inspectMeshIntegrity(sideMesh.geometry).degenerateTriangles,
+  };
 }
 
 export function extractCushionNosePaths(root: THREE.Object3D): Vec2[][] {
@@ -341,20 +404,26 @@ function quarterClothShape(
 ): THREE.Shape {
   const a = runtime.table.halfLengthMm;
   const b = runtime.table.halfWidthMm;
-  // Keep the cloth bed under the cushions so the rail seam cannot open a gap.
+  // Keep the cloth bed under both the short and long rail cushions.
   const underlapMm = 12;
+  const cornerStart = corner.slateContour[0];
+  const cornerEnd = corner.slateContour[corner.slateContour.length - 1];
+  const sideStart = side.slateContour[0];
+  const sideEnd = side.slateContour[side.slateContour.length - 1];
   const points: Vec2[] = [
     { x: xMin - underlapMm, y: -underlapMm },
     { x: a + underlapMm, y: -underlapMm },
-    { x: a + underlapMm, y: corner.slateContour[0].y },
+    { x: a + underlapMm, y: cornerStart.y },
   ];
   appendPoints(points, corner.slateContour);
-  appendPoints(
-    points,
-    linePoints(corner.slateContour[corner.slateContour.length - 1], side.slateContour[0], 20),
-  );
+  appendPoints(points, [{ x: cornerEnd.x, y: b + underlapMm }]);
+  appendPoints(points, linePoints({ x: cornerEnd.x, y: b + underlapMm }, { x: sideStart.x, y: b + underlapMm }, 20));
+  appendPoints(points, [sideStart]);
   appendPoints(points, side.slateContour);
-  points.push({ x: xMin - underlapMm, y: b + underlapMm });
+  appendPoints(points, [
+    { x: sideEnd.x, y: b + underlapMm },
+    { x: xMin - underlapMm, y: b + underlapMm },
+  ]);
   return shapeFrom(points);
 }
 
@@ -368,10 +437,11 @@ function createCornerLeatherBody(
   railHeight: number,
   capRing: Vec2[],
 ): THREE.Mesh {
-  const geometry = extrudeShape(shapeFrom(capRing), railHeight + 8, 2.5);
-  applyLeatherUVs(geometry, 28);
+  const bevelMm = 2.5;
+  const geometry = extrudeShape(shapeFrom(capRing), railHeight + 8, bevelMm);
+  applyLeatherUVs(geometry, 28, capRing);
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.z = clothZ;
+  mesh.position.z = clothZ + bevelMm;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
@@ -537,11 +607,13 @@ function createLeatherCap(
   clothZ: number,
   railHeight: number,
   shape: THREE.Shape,
+  contour: Vec2[],
 ): THREE.Mesh {
-  const geometry = extrudeShape(shape, LEATHER_THICKNESS_MM, 1.6);
-  applyLeatherUVs(geometry, 28);
+  const bevelMm = 1.6;
+  const geometry = extrudeShape(shape, LEATHER_THICKNESS_MM, bevelMm);
+  applyLeatherUVs(geometry, 28, contour);
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.z = clothZ + railHeight + 8.1;
+  mesh.position.z = clothZ + railHeight + 8.1 + bevelMm;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
@@ -980,11 +1052,11 @@ function extrudeShape(
   bevelMm = 0,
 ): THREE.BufferGeometry {
   const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth,
+    depth: bevelMm > 0 ? Math.max(depth - 2 * bevelMm, 0.4) : depth,
     bevelEnabled: bevelMm > 0,
     bevelThickness: bevelMm,
     bevelSize: bevelMm,
-    bevelOffset: 0,
+    bevelOffset: bevelMm > 0 ? -bevelMm : 0,
     bevelSegments: 2,
     curveSegments: 24,
   });
@@ -1002,10 +1074,15 @@ function applyPlanarUVs(geometry: THREE.BufferGeometry, tileMm: number): void {
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
 }
 
-function applyLeatherUVs(geometry: THREE.BufferGeometry, tileMm: number): void {
+function applyLeatherUVs(
+  geometry: THREE.BufferGeometry,
+  tileMm: number,
+  contour: readonly Vec2[],
+): void {
   const position = geometry.getAttribute("position");
   const normal = geometry.getAttribute("normal");
   const uvs = new Float32Array(position.count * 2);
+  const arc = contourArcLengths(contour);
   for (let i = 0; i < position.count; i += 1) {
     const x = position.getX(i);
     const y = position.getY(i);
@@ -1014,11 +1091,49 @@ function applyLeatherUVs(geometry: THREE.BufferGeometry, tileMm: number): void {
       uvs[i * 2] = x / tileMm;
       uvs[i * 2 + 1] = y / tileMm;
     } else {
-      uvs[i * 2] = (x + y) / tileMm;
+      uvs[i * 2] = nearestContourArcMm({ x, y }, contour, arc) / tileMm;
       uvs[i * 2 + 1] = z / tileMm;
     }
   }
   geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+}
+
+function contourArcLengths(contour: readonly Vec2[]): number[] {
+  const lengths = [0];
+  for (let i = 1; i < contour.length; i += 1) {
+    lengths.push(
+      lengths[i - 1] +
+        Math.hypot(contour[i].x - contour[i - 1].x, contour[i].y - contour[i - 1].y),
+    );
+  }
+  return lengths;
+}
+
+function nearestContourArcMm(
+  point: Vec2,
+  contour: readonly Vec2[],
+  arc: readonly number[],
+): number {
+  let best = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < contour.length - 1; i += 1) {
+    const start = contour[i];
+    const end = contour[i + 1];
+    const vx = end.x - start.x;
+    const vy = end.y - start.y;
+    const span = vx * vx + vy * vy;
+    const t =
+      span <= 1e-8
+        ? 0
+        : Math.max(0, Math.min(1, ((point.x - start.x) * vx + (point.y - start.y) * vy) / span));
+    const projected = { x: start.x + vx * t, y: start.y + vy * t };
+    const distance = Math.hypot(point.x - projected.x, point.y - projected.y);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = arc[i] + Math.hypot(projected.x - start.x, projected.y - start.y);
+    }
+  }
+  return best;
 }
 
 function shapeFrom(points: Vec2[]): THREE.Shape {
@@ -1087,4 +1202,45 @@ function profileLengthMm(profile: ProfilePoint[]): number {
 function normalize(vector: Vec2): Vec2 {
   const mag = Math.hypot(vector.x, vector.y) || 1;
   return { x: vector.x / mag, y: vector.y / mag };
+}
+
+function namedMesh(root: THREE.Object3D, name: string): THREE.Mesh {
+  let found: THREE.Mesh | null = null;
+  root.traverse((node) => {
+    if (node instanceof THREE.Mesh && node.name === name) {
+      found = node;
+    }
+  });
+  if (!found) {
+    throw new Error(`Missing mesh ${name}`);
+  }
+  return found;
+}
+
+function worldBox(mesh: THREE.Mesh): THREE.Box3 {
+  mesh.updateWorldMatrix(true, false);
+  return new THREE.Box3().setFromObject(mesh);
+}
+
+function measureInnerRadiusMm(
+  mesh: THREE.Mesh,
+  leatherContour: readonly Vec2[],
+  center: Vec2,
+): number {
+  const position = mesh.geometry.getAttribute("position");
+  const radii: number[] = [];
+  mesh.updateWorldMatrix(true, false);
+  const vertex = new THREE.Vector3();
+  for (let i = 0; i < position.count; i += 1) {
+    vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+    const nearest = nearestContourDistance({ x: vertex.x, y: vertex.y }, leatherContour);
+    if (nearest <= 0.35) {
+      radii.push(Math.hypot(vertex.x - center.x, vertex.y - center.y));
+    }
+  }
+  if (radii.length === 0) {
+    throw new Error("No leather inner-edge vertices were found.");
+  }
+  radii.sort((a, b) => a - b);
+  return radii[Math.floor(radii.length / 2)];
 }

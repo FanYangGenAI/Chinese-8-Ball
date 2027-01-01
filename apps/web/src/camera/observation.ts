@@ -19,8 +19,37 @@ export type ViewState = {
 };
 
 export function defaultNaturalYawDeg(): number {
-  // Stand off the quarter-table corner so both the corner and side pockets stay in frame.
-  return 28;
+  // Stand on the near long rail, offset from the table center so the default
+  // view is not parked on a potting line or aim line.
+  return -68;
+}
+
+export function distanceToLineMm(
+  point: Vec2,
+  start: Vec2,
+  end: Vec2,
+): number {
+  const vx = end.x - start.x;
+  const vy = end.y - start.y;
+  const mag = Math.hypot(vx, vy) || 1;
+  return Math.abs((point.x - start.x) * vy - (point.y - start.y) * vx) / mag;
+}
+
+export function naturalObservationLineDistances(
+  runtime: RuntimeConfig,
+  view: ViewState,
+  layout: { cue: Vec2; object: Vec2; pocketId: PocketId },
+): { aimLineMm: number; pottingLineMm: number } {
+  const pose = observationPose(runtime, view, layout);
+  const pocketAim =
+    runtime.pockets.find((pocket) => pocket.id === layout.pocketId)?.aimPoint ??
+    layout.object;
+  const shot = shotGeometry(layout.object, pocketAim, runtime.table);
+  const ghost = shot?.ghostCenter ?? layout.object;
+  return {
+    aimLineMm: distanceToLineMm(pose.eye, layout.cue, ghost),
+    pottingLineMm: distanceToLineMm(pose.eye, layout.object, pocketAim),
+  };
 }
 
 export function observationPose(
