@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { pocketAimPoint } from "../src/pockets.js";
 import {
   CUSHION_DEPTH_MM,
-  leatherCapContour,
-  offsetContourByNormal,
+  contourSelfIntersects,
   pocketProfileById,
   pocketProfiles,
+  pointInPolygon,
+  quarterRailOutlines,
   renderNoseMatchesJawContour,
 } from "../src/pocket-profile.js";
 import {
@@ -15,7 +16,19 @@ import {
   sweepJawsForProfile,
 } from "../src/cushion-loft.js";
 import { DEFAULT_TABLE, resolveTableConfig } from "../src/table.js";
+import type { Vec2 } from "../src/vec.js";
 import { expectClose, expectVecClose } from "./helpers.js";
+
+function mirrorAcrossPocketAxis(point: Vec2, origin: Vec2, axis: Vec2): Vec2 {
+  const mag = Math.hypot(axis.x, axis.y) || 1;
+  const unit = { x: axis.x / mag, y: axis.y / mag };
+  const rel = { x: point.x - origin.x, y: point.y - origin.y };
+  const proj = rel.x * unit.x + rel.y * unit.y;
+  return {
+    x: origin.x + 2 * proj * unit.x - rel.x,
+    y: origin.y + 2 * proj * unit.y - rel.y,
+  };
+}
 
 describe("shared pocket profiles", () => {
   it("keeps default aim points unchanged", () => {
@@ -138,7 +151,7 @@ describe("shared pocket profiles", () => {
     const startTangent = { x: next.x - start.x, y: next.y - start.y };
     const endTangent = { x: end.x - prev.x, y: end.y - prev.y };
     expect(Math.abs(startTangent.x) / Math.hypot(startTangent.x, startTangent.y)).toBeLessThan(0.2);
-    expect(Math.abs(endTangent.x) / Math.hypot(endTangent.x, endTangent.y)).toBeLessThan(0.2);
+    expect(Math.abs(endTangent.y) / Math.hypot(endTangent.x, endTangent.y)).toBeLessThan(0.2);
   });
 
   it("builds the corner leather mouth as a compact pocket-axis semicircle", () => {
@@ -189,47 +202,92 @@ describe("shared pocket profiles", () => {
     expect(maxTurnDeg).toBeLessThan(16);
   });
 
-  it("offsets the corner leather outer edge away from the cloth and squares both ends", () => {
+  it("builds an independent corner leather outer arc without self-intersections", () => {
     const corner = pocketProfileById("top-right", DEFAULT_TABLE);
-    const clothSide = {
-      x: corner.openingCenter.x + corner.inwardNormal.x * 80,
-      y: corner.openingCenter.y + corner.inwardNormal.y * 80,
-    };
-    const endOutwards = [
-      { x: 1, y: 0 },
-      { x: 0, y: 1 },
-    ] as const;
-    const outer = offsetContourByNormal(
-      corner.leatherContour,
-      34,
-      clothSide,
-      endOutwards,
-    );
-    expect(outer).toHaveLength(corner.leatherContour.length);
-    expectClose(outer[0].x, corner.leatherContour[0].x + 34);
-    expectClose(outer[0].y, corner.leatherContour[0].y);
-    expectClose(outer[outer.length - 1].x, corner.leatherContour[corner.leatherContour.length - 1].x);
-    expectClose(outer[outer.length - 1].y, corner.leatherContour[corner.leatherContour.length - 1].y + 34);
-    let maxStep = 0;
-    for (let i = 0; i < outer.length; i += 1) {
-      const inner = corner.leatherContour[i];
-      expect(
-        Math.hypot(outer[i].x - clothSide.x, outer[i].y - clothSide.y),
-      ).toBeGreaterThan(Math.hypot(inner.x - clothSide.x, inner.y - clothSide.y) + 12);
-      if (i > 0) {
-        maxStep = Math.max(
-          maxStep,
-          Math.hypot(outer[i].x - outer[i - 1].x, outer[i].y - outer[i - 1].y),
-        );
-      }
-    }
-    expect(maxStep).toBeLessThan(12);
-    const ring = leatherCapContour(corner.leatherContour, outer, endOutwards, 34);
-    expect(ring.length).toBeGreaterThan(corner.leatherContour.length + outer.length);
     const start = corner.leatherContour[0];
     const end = corner.leatherContour[corner.leatherContour.length - 1];
-    expect(Math.min(...ring.map((point) => point.y))).toBeGreaterThan(start.y - 8);
-    expect(Math.min(...ring.map((point) => point.x))).toBeGreaterThan(end.x - 8);
+    expectClose(corner.leatherOuterContour[0].x, start.x + DEFAULT_TABLE.cornerLeatherEndWidthMm);
+    expectClose(corner.leatherOuterContour[0].y, start.y);
+    expectClose(
+      corner.leatherOuterContour[corner.leatherOuterContour.length - 1].x,
+      end.x,
+    );
+    expectClose(
+      corner.leatherOuterContour[corner.leatherOuterContour.length - 1].y,
+      end.y + DEFAULT_TABLE.cornerLeatherEndWidthMm,
+    );
+    expect(contourSelfIntersects(corner.leatherContour)).toBe(false);
+    expect(contourSelfIntersects(corner.leatherOuterContour)).toBe(false);
+    expect(contourSelfIntersects(corner.leatherCapRing, true)).toBe(false);
+  });
+
+  it("keeps mirrored corner leather joins within 0.05 mm", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const outward = { x: -corner.inwardNormal.x, y: -corner.inwardNormal.y };
+    const joinCount = 33;
+    let maxError = 0;
+    for (let i = 0; i < joinCount; i += 1) {
+      const left = corner.leatherContour[i];
+      const right = corner.leatherContour[corner.leatherContour.length - 1 - i];
+      const mirrored = mirrorAcrossPocketAxis(right, corner.openingCenter, outward);
+      maxError = Math.max(maxError, Math.hypot(left.x - mirrored.x, left.y - mirrored.y));
+    }
+    expect(maxError).toBeLessThan(0.05);
+  });
+
+  it("mirrors all four corner pockets from the standard top-right profile", () => {
+    const standard = pocketProfileById("top-right", DEFAULT_TABLE);
+    const cases = [
+      { id: "top-left" as const, signX: -1, signY: 1 },
+      { id: "bottom-right" as const, signX: 1, signY: -1 },
+      { id: "bottom-left" as const, signX: -1, signY: -1 },
+    ];
+    for (const item of cases) {
+      const profile = pocketProfileById(item.id, DEFAULT_TABLE);
+      expect(contourSelfIntersects(profile.leatherContour)).toBe(false);
+      expect(contourSelfIntersects(profile.leatherOuterContour)).toBe(false);
+      expect(contourSelfIntersects(profile.leatherCapRing, true)).toBe(false);
+      for (let i = 0; i < standard.leatherCapRing.length; i += 1) {
+        expectClose(profile.leatherCapRing[i].x, item.signX * standard.leatherCapRing[i].x);
+        expectClose(profile.leatherCapRing[i].y, item.signY * standard.leatherCapRing[i].y);
+      }
+    }
+  });
+
+  it("keeps leather-to-rail seams continuous and removes the rectangular wood corner", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const side = pocketProfileById("top-side", DEFAULT_TABLE);
+    const xMin = side.slateContour[side.slateContour.length - 1].x - 140;
+    const rails = quarterRailOutlines(DEFAULT_TABLE, corner, side, xMin);
+    expectVecClose(rails.longRail[1], corner.leatherSeams[0][0]);
+    expectVecClose(rails.longRail[2], corner.leatherSeams[0][1]);
+    expect(
+      rails.shortRail.some(
+        (point) =>
+          Math.hypot(point.x - corner.leatherSeams[1][0].x, point.y - corner.leatherSeams[1][0].y) <
+          0.05,
+      ),
+    ).toBe(true);
+    expect(
+      rails.shortRail.some(
+        (point) =>
+          Math.hypot(point.x - corner.leatherSeams[1][1].x, point.y - corner.leatherSeams[1][1].y) <
+          0.05,
+      ),
+    ).toBe(true);
+    const outerCorner = {
+      x: DEFAULT_TABLE.halfLengthMm + (DEFAULT_TABLE.outerLengthMm - DEFAULT_TABLE.lengthMm) / 2 - 8,
+      y: DEFAULT_TABLE.halfWidthMm + (DEFAULT_TABLE.outerWidthMm - DEFAULT_TABLE.widthMm) / 2 - 8,
+    };
+    expect(pointInPolygon(outerCorner, rails.longRail)).toBe(false);
+    expect(pointInPolygon(outerCorner, rails.shortRail)).toBe(false);
+    expect(pointInPolygon(outerCorner, corner.leatherCapRing)).toBe(false);
+    const leatherCorner = corner.leatherOuterContour[Math.floor(corner.leatherOuterContour.length / 2)];
+    const inwardLeather = {
+      x: leatherCorner.x - 8,
+      y: leatherCorner.y - 8,
+    };
+    expect(pointInPolygon(inwardLeather, corner.leatherCapRing)).toBe(true);
   });
 
   it("closes the net mouth with slate, leather, and side transitions", () => {

@@ -117,6 +117,44 @@ describe("config resolution", () => {
     expect(table.usedFallback).toBe(true);
   });
 
+  it("keeps custom pocket YAML values when only table width changes", () => {
+    const custom = resolveRuntimeConfig({
+      table: {
+        units: "mm",
+        playing_surface: { length: 2540, width: 1260 },
+        pockets: {
+          mouth_width: 85,
+          net_exit_diameter_mm: 68,
+          corner: {
+            leather_radius_mm: 50,
+            leather_center_offset_mm: 40,
+            leather_end_width_mm: 74,
+          },
+        },
+      },
+    });
+    const rebuilt = resolveRuntimeConfig({
+      table: {
+        units: "mm",
+        playing_surface: { length: 2540, width: 1270 },
+        pockets: {
+          mouth_width: custom.table.pocketMouthWidthMm,
+          net_exit_diameter_mm: custom.table.netExitDiameterMm,
+          corner: {
+            leather_radius_mm: custom.table.cornerLeatherRadiusMm,
+            leather_center_offset_mm: custom.table.cornerLeatherCenterOffsetMm,
+            leather_end_width_mm: custom.table.cornerLeatherEndWidthMm,
+          },
+        },
+      },
+    });
+    expect(rebuilt.table.widthMm).toBe(1270);
+    expect(rebuilt.table.cornerLeatherRadiusMm).toBe(50);
+    expect(rebuilt.table.cornerLeatherCenterOffsetMm).toBe(40);
+    expect(rebuilt.table.cornerLeatherEndWidthMm).toBe(74);
+    expect(rebuilt.table.netExitDiameterMm).toBe(68);
+  });
+
   it("updates pocket coordinates when table width changes", () => {
     const wide = resolveTableConfig({
       units: "mm",

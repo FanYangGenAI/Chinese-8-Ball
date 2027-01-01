@@ -64,6 +64,7 @@ let inspect:
   | "corner-ortho-solid"
   | "corner-ortho-net"
   | "corner-angle-ball"
+  | "corner-outer"
   | null = "corner-ortho-solid";
 const tableScene = createTableScene(runtime);
 const initialShot = shotGeometry(
@@ -286,6 +287,7 @@ function renderInspect(): void {
     { id: "corner-ortho-solid", label: "角袋正交无网" },
     { id: "corner-ortho-net", label: "角袋正交带网" },
     { id: "corner-angle-ball", label: "角袋45度带球" },
+    { id: "corner-outer", label: "角袋外包角" },
     { id: "corner-top", label: "角袋正俯视" },
     { id: "corner-natural", label: "角袋自然站立" },
     { id: "corner-low", label: "角袋低视角" },
@@ -532,7 +534,11 @@ function applyCornerReviewCamera(
   const clothZ = current.table.clothFromFloorMm;
   const pocket = pocketProfileById("top-right", current.table);
   const aspect = camera.aspect || 1;
-  const halfHeight = 168;
+  const halfHeight = 248;
+  const center = {
+    x: pocket.openingCenter.x + 78,
+    y: pocket.openingCenter.y + 78,
+  };
   targetCamera.left = -halfHeight * aspect;
   targetCamera.right = halfHeight * aspect;
   targetCamera.top = halfHeight;
@@ -540,8 +546,8 @@ function applyCornerReviewCamera(
   targetCamera.near = 1;
   targetCamera.far = 20000;
   targetCamera.up.set(0, 1, 0);
-  targetCamera.position.set(pocket.openingCenter.x + 18, pocket.openingCenter.y + 18, clothZ + 1200);
-  targetCamera.lookAt(pocket.openingCenter.x + 18, pocket.openingCenter.y + 18, clothZ);
+  targetCamera.position.set(center.x, center.y, clothZ + 1200);
+  targetCamera.lookAt(center.x, center.y, clothZ);
   targetCamera.updateProjectionMatrix();
 }
 
@@ -579,6 +585,23 @@ function applyInspectCamera(
     targetCamera.fov = 34;
     targetCamera.position.set(aim.x - 210, aim.y - 210, clothZ + 300);
     targetCamera.lookAt(aim.x, aim.y, clothZ + 4);
+  } else if (mode === "corner-outer") {
+    const pocket = pocketProfileById("top-right", current.table);
+    const outward = {
+      x: -pocket.inwardNormal.x,
+      y: -pocket.inwardNormal.y,
+    };
+    targetCamera.fov = 36;
+    targetCamera.position.set(
+      pocket.openingCenter.x + outward.x * 310,
+      pocket.openingCenter.y + outward.y * 310,
+      clothZ + 240,
+    );
+    targetCamera.lookAt(
+      pocket.openingCenter.x + outward.x * 70,
+      pocket.openingCenter.y + outward.y * 70,
+      clothZ + 18,
+    );
   } else if (mode.endsWith("natural") || mode.endsWith("ball")) {
     targetCamera.fov = 32;
     targetCamera.position.set(aim.x - 240, aim.y - 300, clothZ + 520);
@@ -678,6 +701,24 @@ function tableInputFromRuntime(
         side_aim_inset: current.table.sideAimInsetMm,
         jaw_style: current.table.jawStyle,
         jaw_radius_mm: current.table.jawRadiusMm,
+        net_exit_diameter_mm: current.table.netExitDiameterMm,
+        corner: {
+          mouth_width: current.table.cornerMouthWidthMm,
+          aim_inset: current.table.cornerAimInsetMm,
+          jaw_radius_mm: current.table.cornerJawRadiusMm,
+          slate_cut_radius_mm: current.table.cornerSlateCutRadiusMm,
+          slate_cut_depth_mm: current.table.cornerSlateCutDepthMm,
+          leather_radius_mm: current.table.cornerLeatherRadiusMm,
+          leather_center_offset_mm: current.table.cornerLeatherCenterOffsetMm,
+          leather_end_width_mm: current.table.cornerLeatherEndWidthMm,
+        },
+        side: {
+          mouth_width: current.table.sideMouthWidthMm,
+          aim_inset: current.table.sideAimInsetMm,
+          jaw_radius_mm: current.table.sideJawRadiusMm,
+          slate_cut_radius_mm: current.table.sideSlateCutRadiusMm,
+          slate_cut_depth_mm: current.table.sideSlateCutDepthMm,
+        },
       },
       balls: { diameter: current.table.ballDiameterMm },
     },

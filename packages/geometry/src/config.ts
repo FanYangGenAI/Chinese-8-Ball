@@ -135,6 +135,8 @@ export function overlayTableInput(
     },
     pockets: {
       mouth_width: overlay.pockets?.mouth_width ?? base.pockets?.mouth_width,
+      net_exit_diameter_mm:
+        overlay.pockets?.net_exit_diameter_mm ?? base.pockets?.net_exit_diameter_mm,
       corner_aim_inset:
         overlay.pockets?.corner_aim_inset ?? base.pockets?.corner_aim_inset,
       side_aim_inset: overlay.pockets?.side_aim_inset ?? base.pockets?.side_aim_inset,
@@ -160,6 +162,9 @@ export function overlayTableInput(
         leather_center_offset_mm:
           overlay.pockets?.corner?.leather_center_offset_mm ??
           base.pockets?.corner?.leather_center_offset_mm,
+        leather_end_width_mm:
+          overlay.pockets?.corner?.leather_end_width_mm ??
+          base.pockets?.corner?.leather_end_width_mm,
       },
       side: {
         mouth_width: overlay.pockets?.side?.mouth_width ?? base.pockets?.side?.mouth_width,

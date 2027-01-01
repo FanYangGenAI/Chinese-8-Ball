@@ -31,6 +31,9 @@ export type PocketProfile = {
   jawContour: Vec2[];
   slateContour: Vec2[];
   leatherContour: Vec2[];
+  leatherOuterContour: Vec2[];
+  leatherCapRing: Vec2[];
+  leatherSeams: readonly [readonly [Vec2, Vec2], readonly [Vec2, Vec2]];
   netMouthContour: Vec2[];
   renderNoseContour: Vec2[];
   jawArcs: readonly [Vec2[], Vec2[]];
@@ -104,32 +107,36 @@ function cornerProfile(
   signY: 1 | -1,
   table: TableConfig,
 ): PocketProfile {
+  return mirrorCornerProfile(buildStandardCornerProfile(table), id, signX, signY);
+}
+
+function buildStandardCornerProfile(table: TableConfig): PocketProfile {
   const template = pocketJawTemplate(table, "corner");
   const a = table.halfLengthMm;
   const b = table.halfWidthMm;
   const mouth = template.mouthWidthMm;
   const radius = template.jawRadiusMm;
   const diag = mouth / Math.SQRT2;
-  const alongRailX = { x: signX * (a - diag), y: signY * b };
-  const alongRailY = { x: signX * a, y: signY * (b - diag) };
+  const alongRailX = { x: a - diag, y: b };
+  const alongRailY = { x: a, y: b - diag };
   const openingCenter = {
-    x: signX * (a - mouth / (2 * Math.SQRT2)),
-    y: signY * (b - mouth / (2 * Math.SQRT2)),
+    x: a - mouth / (2 * Math.SQRT2),
+    y: b - mouth / (2 * Math.SQRT2),
   };
-  const inwardNormal = { x: -signX / Math.SQRT2, y: -signY / Math.SQRT2 };
+  const inwardNormal = { x: -1 / Math.SQRT2, y: -1 / Math.SQRT2 };
   const jaws: [JawCircle, JawCircle] = [
-    { center: { x: alongRailX.x, y: alongRailX.y + signY * radius }, radiusMm: radius },
-    { center: { x: alongRailY.x + signX * radius, y: alongRailY.y }, radiusMm: radius },
+    { center: { x: alongRailX.x, y: alongRailX.y + radius }, radiusMm: radius },
+    { center: { x: alongRailY.x + radius, y: alongRailY.y }, radiusMm: radius },
   ];
   const jawArcs: [Vec2[], Vec2[]] = [
-    sampleJawArc(jaws[0], alongRailX, { x: signX, y: 0 }, radius),
-    sampleJawArc(jaws[1], alongRailY, { x: 0, y: signY }, radius),
+    sampleJawArc(jaws[0], alongRailX, { x: 1, y: 0 }, radius),
+    sampleJawArc(jaws[1], alongRailY, { x: 0, y: 1 }, radius),
   ];
   const slateRadius = table.cornerSlateCutRadiusMm;
   const slateDepth = table.cornerSlateCutDepthMm;
   const slateLips: [Vec2, Vec2] = [
-    { x: signX * (a - slateRadius * Math.SQRT2), y: signY * b },
-    { x: signX * a, y: signY * (b - slateRadius * Math.SQRT2) },
+    { x: a - slateRadius * Math.SQRT2, y: b },
+    { x: a, y: b - slateRadius * Math.SQRT2 },
   ];
   const slateContour = samplePocketEllipse(
     openingCenter,
@@ -143,13 +150,19 @@ function cornerProfile(
   const leatherContour = sampleCornerLeatherCurve(
     openingCenter,
     inwardNormal,
-    signX,
-    signY,
+    1,
+    1,
     table,
     LEATHER_STEPS,
   );
+  const leatherShell = buildCornerLeatherShell(
+    leatherContour,
+    table.cornerLeatherEndWidthMm,
+    1,
+    1,
+  );
   return finishProfile({
-    id,
+    id: "top-right",
     kind: "corner",
     mouth,
     radius,
@@ -163,6 +176,9 @@ function cornerProfile(
     jawContour,
     slateContour,
     leatherContour,
+    leatherOuterContour: leatherShell.outer,
+    leatherCapRing: leatherShell.ring,
+    leatherSeams: leatherShell.seams,
     aimInsetMm: table.cornerAimInsetMm,
   });
 }
@@ -216,6 +232,7 @@ function sideProfile(id: PocketId, signY: 1 | -1, table: TableConfig): PocketPro
     SIDE_LEATHER_DEPTH_MM,
     LEATHER_STEPS,
   );
+  const leatherOuterContour = offsetContourByNormal(leatherContour, 34, openingCenter);
   return finishProfile({
     id,
     kind: "side",
@@ -231,6 +248,15 @@ function sideProfile(id: PocketId, signY: 1 | -1, table: TableConfig): PocketPro
     jawContour,
     slateContour,
     leatherContour,
+    leatherOuterContour,
+    leatherCapRing: [...leatherContour, ...[...leatherOuterContour].reverse()],
+    leatherSeams: [
+      [leatherContour[0], leatherOuterContour[0]],
+      [
+        leatherContour[leatherContour.length - 1],
+        leatherOuterContour[leatherOuterContour.length - 1],
+      ],
+    ],
     aimInsetMm: table.sideAimInsetMm,
   });
 }
@@ -250,6 +276,9 @@ function finishProfile(input: {
   jawContour: Vec2[];
   slateContour: Vec2[];
   leatherContour: Vec2[];
+  leatherOuterContour: Vec2[];
+  leatherCapRing: Vec2[];
+  leatherSeams: readonly [readonly [Vec2, Vec2], readonly [Vec2, Vec2]];
   aimInsetMm: number;
 }): PocketProfile {
   return {
@@ -275,6 +304,9 @@ function finishProfile(input: {
     jawContour: input.jawContour,
     slateContour: input.slateContour,
     leatherContour: input.leatherContour,
+    leatherOuterContour: input.leatherOuterContour,
+    leatherCapRing: input.leatherCapRing,
+    leatherSeams: input.leatherSeams,
     netMouthContour: pocketNetMouth(input.slateContour, input.leatherContour),
     renderNoseContour: [...input.jawArcs[0], ...[...input.jawArcs[1]].reverse()],
     jawArcs: input.jawArcs,
@@ -416,12 +448,9 @@ function sampleCornerLeatherCurve(
     y: center.y - axisTangent.y * radius,
   };
   const railX = signX * (table.halfLengthMm + CUSHION_DEPTH_MM);
-  const railY = signY * (table.halfWidthMm + CUSHION_DEPTH_MM);
   const longLip = { x: railX, y: longEnd.y - signY * 18 };
-  const shortLip = { x: shortEnd.x - signX * 18, y: railY };
   const railTangentLong = { x: 0, y: signY };
   const arcTangent = outward;
-  const shortApproach = { x: 0, y: signY };
   const longJoin = joinCubic(
     longLip,
     railTangentLong,
@@ -437,14 +466,241 @@ function sampleCornerLeatherCurve(
     radius,
     Math.max(steps, CORNER_LEATHER_ARC_STEPS),
   );
-  const shortJoin = joinCubic(
-    shortEnd,
-    { x: -arcTangent.x, y: -arcTangent.y },
-    shortLip,
-    shortApproach,
-    CORNER_LEATHER_JOIN_HANDLE_MM,
-  );
+  const shortJoin = [...longJoin]
+    .reverse()
+    .map((point) => mirrorAcrossPocketAxis(point, openingCenter, outward));
   return [...longJoin, ...arc.slice(1), ...shortJoin.slice(1)];
+}
+
+function mirrorAcrossPocketAxis(point: Vec2, origin: Vec2, axis: Vec2): Vec2 {
+  const unit = normalize(axis);
+  const rel = { x: point.x - origin.x, y: point.y - origin.y };
+  const proj = rel.x * unit.x + rel.y * unit.y;
+  return {
+    x: origin.x + 2 * proj * unit.x - rel.x,
+    y: origin.y + 2 * proj * unit.y - rel.y,
+  };
+}
+
+function mirrorCornerProfile(
+  standard: PocketProfile,
+  id: PocketId,
+  signX: 1 | -1,
+  signY: 1 | -1,
+): PocketProfile {
+  if (signX === 1 && signY === 1) {
+    return { ...standard, id };
+  }
+  const mirror = (point: Vec2): Vec2 => ({ x: signX * point.x, y: signY * point.y });
+  const mirrorPath = (path: readonly Vec2[]): Vec2[] => path.map(mirror);
+  const leatherContour = mirrorPath(standard.leatherContour);
+  const leatherOuterContour = mirrorPath(standard.leatherOuterContour);
+  const leatherCapRing = mirrorPath(standard.leatherCapRing);
+  const slateContour = mirrorPath(standard.slateContour);
+  return {
+    ...standard,
+    id,
+    endpoints: [mirror(standard.endpoints[0]), mirror(standard.endpoints[1])],
+    openingCenter: mirror(standard.openingCenter),
+    aimPoint: mirror(standard.aimPoint),
+    inwardNormal: mirror(standard.inwardNormal),
+    jaws: [
+      { center: mirror(standard.jaws[0].center), radiusMm: standard.jaws[0].radiusMm },
+      { center: mirror(standard.jaws[1].center), radiusMm: standard.jaws[1].radiusMm },
+    ],
+    tangentPoints: [mirror(standard.tangentPoints[0]), mirror(standard.tangentPoints[1])],
+    mouthContour: mirrorPath(standard.mouthContour),
+    jawContour: mirrorPath(standard.jawContour),
+    slateContour,
+    leatherContour,
+    leatherOuterContour,
+    leatherCapRing,
+    leatherSeams: [
+      [mirror(standard.leatherSeams[0][0]), mirror(standard.leatherSeams[0][1])],
+      [mirror(standard.leatherSeams[1][0]), mirror(standard.leatherSeams[1][1])],
+    ],
+    netMouthContour: pocketNetMouth(slateContour, leatherContour),
+    renderNoseContour: mirrorPath(standard.renderNoseContour),
+    jawArcs: [mirrorPath(standard.jawArcs[0]), mirrorPath(standard.jawArcs[1])],
+  };
+}
+
+function buildCornerLeatherShell(
+  inner: Vec2[],
+  endWidthMm: number,
+  signX: 1 | -1,
+  signY: 1 | -1,
+): {
+  outer: Vec2[];
+  ring: Vec2[];
+  seams: readonly [readonly [Vec2, Vec2], readonly [Vec2, Vec2]];
+} {
+  const start = inner[0];
+  const end = inner[inner.length - 1];
+  const startOuter = { x: start.x + signX * endWidthMm, y: start.y };
+  const endOuter = { x: end.x, y: end.y + signY * endWidthMm };
+  const center = { x: end.x, y: start.y };
+  const radius = Math.hypot(startOuter.x - center.x, startOuter.y - center.y);
+  const outer = sampleCornerOuterArc(center, startOuter, endOuter, signX, signY, radius, 36);
+  const ring = [...inner, endOuter, ...[...outer].reverse().slice(1), start];
+  return {
+    outer,
+    ring,
+    seams: [
+      [start, startOuter],
+      [end, endOuter],
+    ],
+  };
+}
+
+function sampleCornerOuterArc(
+  center: Vec2,
+  start: Vec2,
+  end: Vec2,
+  signX: 1 | -1,
+  signY: 1 | -1,
+  radius: number,
+  steps: number,
+): Vec2[] {
+  const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
+  const endAngle = Math.atan2(end.y - center.y, end.x - center.x);
+  const midAngle = Math.atan2(signY, signX);
+  let sweep = endAngle - startAngle;
+  while (sweep > Math.PI) {
+    sweep -= Math.PI * 2;
+  }
+  while (sweep < -Math.PI) {
+    sweep += Math.PI * 2;
+  }
+  const midFromStart = normalizeAngle(midAngle - startAngle);
+  if (sweep >= 0 && (midFromStart < 0 || midFromStart > sweep)) {
+    sweep -= Math.PI * 2;
+  } else if (sweep < 0 && (midFromStart > 0 || midFromStart < sweep)) {
+    sweep += Math.PI * 2;
+  }
+  const points: Vec2[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    points.push(pointOnCircle(center, radius, startAngle + (sweep * i) / steps));
+  }
+  points[0] = { x: start.x, y: start.y };
+  points[points.length - 1] = { x: end.x, y: end.y };
+  return points;
+}
+
+function normalizeAngle(angle: number): number {
+  let value = angle;
+  while (value > Math.PI) {
+    value -= Math.PI * 2;
+  }
+  while (value < -Math.PI) {
+    value += Math.PI * 2;
+  }
+  return value;
+}
+
+export function contourSelfIntersects(path: readonly Vec2[], closed = false): boolean {
+  const points =
+    closed && path.length > 1 && distanceSq(path[0], path[path.length - 1]) < 1e-8
+      ? path.slice(0, -1)
+      : [...path];
+  const count = points.length;
+  const segmentCount = closed ? count : count - 1;
+  for (let i = 0; i < segmentCount; i += 1) {
+    const a1 = points[i];
+    const a2 = points[(i + 1) % count];
+    for (let j = i + 1; j < segmentCount; j += 1) {
+      if (Math.abs(i - j) <= 1 || (closed && i === 0 && j === segmentCount - 1)) {
+        continue;
+      }
+      const b1 = points[j];
+      const b2 = points[(j + 1) % count];
+      if (segmentsIntersect(a1, a2, b1, b2)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function quarterRailOutlines(
+  table: TableConfig,
+  corner: PocketProfile,
+  side: PocketProfile,
+  xMin: number,
+): { longRail: Vec2[]; shortRail: Vec2[] } {
+  const railX = Math.max((table.outerLengthMm - table.lengthMm) / 2, 80);
+  const railY = Math.max((table.outerWidthMm - table.widthMm) / 2, 80);
+  const innerX = table.halfLengthMm + CUSHION_DEPTH_MM;
+  const innerY = table.halfWidthMm + CUSHION_DEPTH_MM;
+  const outerX = table.halfLengthMm + railX;
+  const outerY = table.halfWidthMm + railY;
+  const longSeam = corner.leatherSeams[0];
+  const shortSeam = corner.leatherSeams[1];
+  const taper = 96;
+  const longRail: Vec2[] = [
+    { x: innerX, y: 0 },
+    { x: longSeam[0].x, y: longSeam[0].y },
+    { x: longSeam[1].x, y: longSeam[1].y },
+    { x: longSeam[1].x, y: Math.max(0, longSeam[0].y - 18) },
+    { x: outerX, y: Math.max(0, longSeam[0].y - taper) },
+    { x: outerX, y: 0 },
+  ];
+  const shortRail: Vec2[] = [{ x: xMin, y: innerY }];
+  appendPoints(
+    shortRail,
+    linePointsOpen({ x: xMin, y: innerY }, side.leatherContour[side.leatherContour.length - 1], 8),
+  );
+  appendPoints(shortRail, [...side.leatherContour].reverse());
+  appendPoints(
+    shortRail,
+    linePointsOpen(side.leatherContour[0], { x: shortSeam[0].x, y: innerY }, 12),
+  );
+  shortRail.push(
+    { x: shortSeam[1].x, y: shortSeam[1].y },
+    { x: shortSeam[0].x - 18, y: shortSeam[1].y },
+    { x: shortSeam[0].x - taper, y: outerY },
+    { x: xMin, y: outerY },
+  );
+  return { longRail, shortRail };
+}
+
+export function pointInPolygon(point: Vec2, polygon: readonly Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const pi = polygon[i];
+    const pj = polygon[j];
+    const intersects =
+      pi.y > point.y !== pj.y > point.y &&
+      point.x < ((pj.x - pi.x) * (point.y - pi.y)) / (pj.y - pi.y + Number.EPSILON) + pi.x;
+    if (intersects) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function linePointsOpen(start: Vec2, end: Vec2, steps: number): Vec2[] {
+  const points: Vec2[] = [];
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    points.push({
+      x: start.x + (end.x - start.x) * t,
+      y: start.y + (end.y - start.y) * t,
+    });
+  }
+  return points;
+}
+
+function segmentsIntersect(a1: Vec2, a2: Vec2, b1: Vec2, b2: Vec2): boolean {
+  const d1 = cross(a2.x - a1.x, a2.y - a1.y, b1.x - a1.x, b1.y - a1.y);
+  const d2 = cross(a2.x - a1.x, a2.y - a1.y, b2.x - a1.x, b2.y - a1.y);
+  const d3 = cross(b2.x - b1.x, b2.y - b1.y, a1.x - b1.x, a1.y - b1.y);
+  const d4 = cross(b2.x - b1.x, b2.y - b1.y, a2.x - b1.x, a2.y - b1.y);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+function cross(ax: number, ay: number, bx: number, by: number): number {
+  return ax * by - ay * bx;
 }
 
 function sampleOutwardSemicircle(
@@ -723,21 +979,6 @@ function endTangent(path: Vec2[]): Vec2 {
   const last = path[path.length - 1];
   const prev = path[path.length - 2];
   return normalize({ x: last.x - prev.x, y: last.y - prev.y });
-}
-
-function pointInPolygon(point: Vec2, polygon: Vec2[]): boolean {
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
-    const pi = polygon[i];
-    const pj = polygon[j];
-    const intersects =
-      pi.y > point.y !== pj.y > point.y &&
-      point.x < ((pj.x - pi.x) * (point.y - pi.y)) / (pj.y - pi.y + Number.EPSILON) + pi.x;
-    if (intersects) {
-      inside = !inside;
-    }
-  }
-  return inside;
 }
 
 function pointOnCircle(center: Vec2, radius: number, angle: number): Vec2 {

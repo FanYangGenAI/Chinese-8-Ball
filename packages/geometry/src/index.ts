@@ -4,7 +4,9 @@ export {
   DEFAULT_CUSHION_NOSE_FALLBACK_MM,
   DEFAULT_CUSHION_TOP_MM,
   DEFAULT_CORNER_LEATHER_CENTER_OFFSET_MM,
+  DEFAULT_CORNER_LEATHER_END_WIDTH_MM,
   DEFAULT_CORNER_LEATHER_RADIUS_MM,
+  DEFAULT_NET_EXIT_DIAMETER_MM,
   DEFAULT_CORNER_SLATE_CUT_DEPTH_MM,
   DEFAULT_CORNER_SLATE_CUT_RADIUS_MM,
   DEFAULT_POCKET_MOUTH_MM,
@@ -98,6 +100,7 @@ export type {
   CushionSweepJaw,
 } from "./cushion-loft.js";
 export {
+  contourSelfIntersects,
   contourTangents,
   cubicBezier,
   CUSHION_DEPTH_MM,
@@ -108,6 +111,8 @@ export {
   pocketNetMouth,
   pocketProfileById,
   pocketProfiles,
+  pointInPolygon,
+  quarterRailOutlines,
   renderNoseMatchesJawContour,
   sampleArc,
 } from "./pocket-profile.js";

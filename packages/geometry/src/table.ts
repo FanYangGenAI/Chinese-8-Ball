@@ -5,7 +5,9 @@ import {
   DEFAULT_CUSHION_NOSE_FALLBACK_MM,
   DEFAULT_CUSHION_TOP_MM,
   DEFAULT_CORNER_LEATHER_CENTER_OFFSET_MM,
+  DEFAULT_CORNER_LEATHER_END_WIDTH_MM,
   DEFAULT_CORNER_LEATHER_RADIUS_MM,
+  DEFAULT_NET_EXIT_DIAMETER_MM,
   DEFAULT_CORNER_SLATE_CUT_DEPTH_MM,
   DEFAULT_CORNER_SLATE_CUT_RADIUS_MM,
   DEFAULT_JAW_RADIUS_MM,
@@ -55,6 +57,8 @@ export type TableConfig = {
   sideSlateCutDepthMm: number;
   cornerLeatherRadiusMm: number;
   cornerLeatherCenterOffsetMm: number;
+  cornerLeatherEndWidthMm: number;
+  netExitDiameterMm: number;
   slateCutSource: "estimated" | "measured";
   ballFriction: number;
   ballRestitution: number;
@@ -106,7 +110,9 @@ export type TableConfigInput = {
       slate_cut_depth_mm?: unknown;
       leather_radius_mm?: unknown;
       leather_center_offset_mm?: unknown;
+      leather_end_width_mm?: unknown;
     };
+    net_exit_diameter_mm?: unknown;
     side?: {
       mouth_width?: unknown;
       aim_inset?: unknown;
@@ -334,6 +340,18 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     10,
     80,
   );
+  const cornerLeatherEndWidth = positiveNumber(
+    source.pockets?.corner?.leather_end_width_mm,
+    DEFAULT_CORNER_LEATHER_END_WIDTH_MM,
+    40,
+    120,
+  );
+  const netExitDiameter = positiveNumber(
+    source.pockets?.net_exit_diameter_mm,
+    DEFAULT_NET_EXIT_DIAMETER_MM,
+    58,
+    90,
+  );
   const friction = positiveNumber(
     source.physics?.ball_friction,
     DEFAULT_BALL_FRICTION,
@@ -396,6 +414,8 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     sideSlateDepth.fallbackUsed ||
     cornerLeatherRadius.fallbackUsed ||
     cornerLeatherOffset.fallbackUsed ||
+    cornerLeatherEndWidth.fallbackUsed ||
+    netExitDiameter.fallbackUsed ||
     noseFallback.fallbackUsed ||
     jawRadius.fallbackUsed ||
     friction.fallbackUsed ||
@@ -433,6 +453,8 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     sideSlateCutDepthMm: sideSlateDepth.value,
     cornerLeatherRadiusMm: cornerLeatherRadius.value,
     cornerLeatherCenterOffsetMm: cornerLeatherOffset.value,
+    cornerLeatherEndWidthMm: cornerLeatherEndWidth.value,
+    netExitDiameterMm: netExitDiameter.value,
     slateCutSource: source.pockets?.measured === true ? "measured" : "estimated",
     ballFriction: friction.value,
     ballRestitution: restitution.value,

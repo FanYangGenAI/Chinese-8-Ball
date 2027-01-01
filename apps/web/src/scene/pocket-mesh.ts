@@ -1,10 +1,10 @@
 import {
   CUSHION_DEPTH_MM,
   cushionLoftOffset,
-  leatherCapContour,
   offsetContourByNormal,
   pocketProfileById,
   quarterCushionNosePaths,
+  quarterRailOutlines,
   type PocketProfile,
   type RuntimeConfig,
   type Vec2,
@@ -23,7 +23,6 @@ type ProfilePoint = { u: number; v: number };
 
 const CLOTH_WRAP_MM = 11;
 const LEATHER_THICKNESS_MM = 7;
-const LEATHER_BAND_MM = 34;
 
 export function createQuarterPocketTable(
   runtime: RuntimeConfig,
@@ -36,8 +35,6 @@ export function createQuarterPocketTable(
     runtime.table.cushionTopFromFloorMm - clothZ,
     runtime.table.cushionNoseFallbackMm,
   );
-  const railX = Math.max((runtime.table.outerLengthMm - runtime.table.lengthMm) / 2, 80);
-  const railY = Math.max((runtime.table.outerWidthMm - runtime.table.widthMm) / 2, 80);
   const corner = pocketProfileById("top-right", runtime.table);
   const side = pocketProfileById("top-side", runtime.table);
   const xMin = side.slateContour[side.slateContour.length - 1].x - 140;
@@ -65,14 +62,17 @@ export function createQuarterPocketTable(
     mesh.userData.profileStride = cushionProfile.length;
     root.add(mesh);
   }
-  const woodShape = quarterWoodShape(runtime, railX, railY, corner, side, xMin);
-  const wood = createWoodRails(materials.wood, clothZ, railHeight, woodShape);
-  wood.name = "wood-rails";
-  root.add(wood);
+  const railOutlines = quarterRailOutlines(runtime.table, corner, side, xMin);
+  const longWood = createWoodRails(materials.wood, clothZ, railHeight, shapeFrom(railOutlines.longRail));
+  longWood.name = "wood-rails";
+  root.add(longWood);
+  const shortWood = createWoodRails(materials.wood, clothZ, railHeight, shapeFrom(railOutlines.shortRail));
+  shortWood.name = "wood-rails";
+  root.add(shortWood);
   const sideCap = createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(side));
   sideCap.name = "side-leather-cap";
   root.add(sideCap);
-  const cornerCap = createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(corner));
+  const cornerCap = createCornerLeatherBody(materials.leather, clothZ, railHeight, corner);
   cornerCap.name = "corner-leather-cap";
   root.add(cornerCap);
   const cornerWall = createLeatherWall(corner, clothZ, railHeight, materials.leather);
@@ -120,9 +120,9 @@ export function createQuarterPocketTable(
       materials.cloth,
     ),
   );
-  const cornerNet = createPocketNet(corner, clothZ, materials.net);
+  const cornerNet = createPocketNet(corner, clothZ, runtime.table.netExitDiameterMm, materials.net);
   cornerNet.name = "pocket-net";
-  const sideNet = createPocketNet(side, clothZ, materials.net);
+  const sideNet = createPocketNet(side, clothZ, runtime.table.netExitDiameterMm, materials.net);
   sideNet.name = "pocket-net";
   root.add(cornerNet);
   root.add(sideNet);
@@ -334,57 +334,24 @@ function quarterClothShape(
   return shapeFrom(points);
 }
 
-function quarterWoodShape(
-  runtime: RuntimeConfig,
-  railX: number,
-  railY: number,
-  corner: PocketProfile,
-  side: PocketProfile,
-  xMin: number,
-): THREE.Shape {
-  const a = runtime.table.halfLengthMm;
-  const b = runtime.table.halfWidthMm;
-  const innerY = b + CUSHION_DEPTH_MM;
-  const innerX = a + CUSHION_DEPTH_MM;
-  const outerY = b + railY;
-  const outerX = a + railX;
-  const points: Vec2[] = [{ x: xMin, y: innerY }];
-  appendPoints(
-    points,
-    linePoints({ x: xMin, y: innerY }, side.leatherContour[side.leatherContour.length - 1], 8),
-  );
-  appendPoints(points, [...side.leatherContour].reverse());
-  appendPoints(
-    points,
-    linePoints(side.leatherContour[0], { x: corner.leatherContour[corner.leatherContour.length - 1].x, y: innerY }, 12),
-  );
-  appendPoints(points, [...corner.leatherContour].reverse());
-  appendPoints(points, linePoints(corner.leatherContour[0], { x: innerX, y: 0 }, 12));
-  points.push({ x: outerX, y: 0 }, { x: outerX, y: outerY }, { x: xMin, y: outerY });
-  return shapeFrom(points);
+function localLeatherShape(profile: PocketProfile): THREE.Shape {
+  return shapeFrom(profile.leatherCapRing);
 }
 
-function localLeatherShape(profile: PocketProfile): THREE.Shape {
-  const inner = profile.leatherContour;
-  const clothSide = {
-    x: profile.openingCenter.x + profile.inwardNormal.x * 80,
-    y: profile.openingCenter.y + profile.inwardNormal.y * 80,
-  };
-  const endOutwards =
-    profile.kind === "corner"
-      ? ([
-          {
-            x: profile.openingCenter.x >= 0 ? 1 : -1,
-            y: 0,
-          },
-          {
-            x: 0,
-            y: profile.openingCenter.y >= 0 ? 1 : -1,
-          },
-        ] as const)
-      : undefined;
-  const outer = offsetContourByNormal(inner, LEATHER_BAND_MM, clothSide, endOutwards);
-  return shapeFrom(leatherCapContour(inner, outer, endOutwards, LEATHER_BAND_MM));
+function createCornerLeatherBody(
+  material: THREE.Material,
+  clothZ: number,
+  railHeight: number,
+  profile: PocketProfile,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    extrudeShape(shapeFrom(profile.leatherCapRing), railHeight + 8),
+    material,
+  );
+  mesh.position.z = clothZ;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 function nearestContourIndex(point: Vec2, contour: readonly Vec2[]): number {
@@ -590,7 +557,10 @@ function createLeatherWall(
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const top = clothZ + railHeight + 8.1 + LEATHER_THICKNESS_MM;
+  const top =
+    profile.kind === "corner"
+      ? clothZ + railHeight + 8
+      : clothZ + railHeight + 8.1 + LEATHER_THICKNESS_MM;
   const clothSide = {
     x: profile.openingCenter.x + profile.inwardNormal.x * 80,
     y: profile.openingCenter.y + profile.inwardNormal.y * 80,
@@ -619,6 +589,7 @@ function createLeatherWall(
 function createPocketNet(
   profile: PocketProfile,
   clothZ: number,
+  exitDiameterMm: number,
   material: THREE.Material,
 ): THREE.Mesh {
   const mouth = resampleClosedPath(profile.netMouthContour, 72);
@@ -633,34 +604,36 @@ function createPocketNet(
   const slateBottomZ = clothZ - CLOTH_WRAP_MM;
   const leatherBottomZ = clothZ - 2;
   const bottomZ = clothZ - 118;
-  const exitRadius = 28;
+  const exitRadius = exitDiameterMm / 2;
   const circle = alignedExitCircle(mouth, hang, exitRadius);
   const mouthArcs = cumulativeArcLengths(mouth);
+  const mouthLength = mouthArcs[mouthArcs.length - 1] || 1;
+  const columns = mouth.length + 1;
   for (let ring = 0; ring <= rings; ring += 1) {
     const t = ring / rings;
     const blend = t * t * (3 - 2 * t);
-    for (let i = 0; i < mouth.length; i += 1) {
-      const top = mouth[i];
-      const exit = circle[i];
+    for (let i = 0; i < columns; i += 1) {
+      const source = i % mouth.length;
+      const top = mouth[source];
+      const exit = circle[source];
       const topZ = netMouthTopZ(top, profile, slateBottomZ, leatherBottomZ);
+      const u = (i === mouth.length ? mouthLength : mouthArcs[source]) / 34;
       positions.push(
         top.x + (exit.x - top.x) * blend,
         top.y + (exit.y - top.y) * blend,
         topZ + (bottomZ - topZ) * t,
       );
-      uvs.push(mouthArcs[i] / 34, ((topZ - bottomZ) * t) / 34);
+      uvs.push(u, ((topZ - bottomZ) * t) / 34);
     }
   }
-  const stride = mouth.length;
   for (let ring = 0; ring < rings; ring += 1) {
-    for (let i = 0; i < stride; i += 1) {
-      const next = (i + 1) % stride;
+    for (let i = 0; i < mouth.length; i += 1) {
       addQuad(
         indices,
-        ring * stride + i,
-        ring * stride + next,
-        (ring + 1) * stride + next,
-        (ring + 1) * stride + i,
+        ring * columns + i,
+        ring * columns + i + 1,
+        (ring + 1) * columns + i + 1,
+        (ring + 1) * columns + i,
       );
     }
   }
