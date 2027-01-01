@@ -3,7 +3,7 @@ import { shotGeometry } from "../src/ghost-ball.js";
 import { estimatePocketResult, pottingWindow } from "../src/potting-window.js";
 import { pocketAimPoint } from "../src/pockets.js";
 import { BALL_DIAMETER_MM, DEFAULT_TABLE } from "../src/index.js";
-import { add, scale } from "../src/vec.js";
+import { add, distance, scale } from "../src/vec.js";
 
 describe("jaw potting window", () => {
   it("keeps a straight side-pocket center shot inside the jaw window", () => {
@@ -16,14 +16,15 @@ describe("jaw potting window", () => {
     expect(Math.max(window!.mouthLeft.x, window!.mouthRight.x)).toBeGreaterThan(0);
   });
 
-  it("puts the angled side-pocket window off the geometric pocket center", () => {
+  it("keeps an angled side-pocket window open across a finite mouth interval", () => {
     const objectCenter = { x: 360, y: 80 };
     const window = pottingWindow(objectCenter, "top-side");
     expect(window).not.toBeNull();
     const mouthMin = Math.min(window!.mouthLeft.x, window!.mouthRight.x);
     const mouthMax = Math.max(window!.mouthLeft.x, window!.mouthRight.x);
-    expect(mouthMin).toBeGreaterThan(0);
-    expect(mouthMax).toBeGreaterThan(mouthMin);
+    expect(mouthMax - mouthMin).toBeGreaterThan(8);
+    expect(mouthMin).toBeGreaterThan(-42.5);
+    expect(mouthMax).toBeLessThan(42.5);
   });
 
   it("pots a straight side-pocket estimate that follows the geometric ghost", () => {
@@ -41,7 +42,7 @@ describe("jaw potting window", () => {
     expect(result.hitPoint).not.toBeNull();
   });
 
-  it("does not treat the geometric center ghost as a guaranteed side-pocket pot", () => {
+  it("pots an angled side-pocket shot that stays inside the jaw window", () => {
     const objectCenter = { x: 360, y: 80 };
     const geometricGhost = shotGeometry(
       objectCenter,
@@ -65,8 +66,15 @@ describe("jaw potting window", () => {
       estimate: windowGhost,
       pocketId: "top-side",
     });
-    expect(geometric.canPot).toBe(false);
+    const outside = estimatePocketResult({
+      cueCenter,
+      objectCenter,
+      estimate: { x: windowGhost.x + 36, y: windowGhost.y },
+      pocketId: "top-side",
+    });
+    expect(geometric.canPot).toBe(true);
     expect(windowed.canPot).toBe(true);
+    expect(outside.canPot).toBe(false);
   });
 
   it("rejects an estimate that misses the object ball", () => {
@@ -78,6 +86,35 @@ describe("jaw potting window", () => {
     });
     expect(result.canPot).toBe(false);
     expect(result.kind).toBe("miss-ball");
+  });
+
+  it("keeps a shallow corner-pocket window open and pots the geometric ghost", () => {
+    const cueCenter = { x: -507.8694128643874, y: 120.85569135651996 };
+    const objectCenter = { x: 376.85657709785255, y: -440.55258061510875 };
+    const window = pottingWindow(objectCenter, "bottom-right");
+    const ghost = shotGeometry(objectCenter, pocketAimPoint("bottom-right"))!.ghostCenter;
+    const result = estimatePocketResult({
+      cueCenter,
+      objectCenter,
+      estimate: ghost,
+      pocketId: "bottom-right",
+    });
+    expect(window).not.toBeNull();
+    expect(distance(window!.mouthLeft, window!.mouthRight)).toBeGreaterThan(8);
+    expect(result.canPot).toBe(true);
+    expect(result.kind).toBe("pot");
+  });
+
+  it("still rejects the 3.22 mm shallow-corner estimate that clips the bottom jaw", () => {
+    const result = estimatePocketResult({
+      cueCenter: { x: -507.8694128643874, y: 120.85569135651996 },
+      objectCenter: { x: 376.85657709785255, y: -440.55258061510875 },
+      estimate: { x: 323.708885740596, y: -431.20717272558153 },
+      pocketId: "bottom-right",
+    });
+    expect(result.canPot).toBe(false);
+    expect(result.kind).toBe("jaw");
+    expect(result.hitPoint).not.toBeNull();
   });
 
   it("still reports a landing point when the object ball misses the pocket", () => {
@@ -92,5 +129,7 @@ describe("jaw potting window", () => {
     expect(result.kind).not.toBe("miss-ball");
     expect(result.canPot).toBe(false);
     expect(result.hitPoint).not.toBeNull();
+    expect(Math.abs(result.hitPoint!.x)).toBeLessThanOrEqual(DEFAULT_TABLE.halfLengthMm + 1);
+    expect(Math.abs(result.hitPoint!.y)).toBeLessThanOrEqual(DEFAULT_TABLE.halfWidthMm + 1);
   });
 });

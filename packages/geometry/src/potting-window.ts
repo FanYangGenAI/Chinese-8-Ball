@@ -47,31 +47,18 @@ export function pottingWindow(
   table: TableConfig = DEFAULT_TABLE,
 ): PottingWindow | null {
   const pocket = pocketById(pocketId, table);
-  const clearRadius = table.ballRadiusMm + pocket.jaws[0].radiusMm;
-  const first = innerTangentDirection(
-    objectCenter,
-    pocket.jaws[0],
-    pocket.jaws[1].center,
-    clearRadius,
-  );
-  const second = innerTangentDirection(
-    objectCenter,
-    pocket.jaws[1],
-    pocket.jaws[0].center,
-    table.ballRadiusMm + pocket.jaws[1].radiusMm,
-  );
-  if (!first || !second) {
-    return null;
-  }
-
   const reference = normalize(sub(pocket.aimPoint, objectCenter));
   if (!reference) {
     return null;
   }
-  const [leftLimit, rightLimit] =
-    cross(first, reference) >= cross(second, reference)
-      ? [first, second]
-      : [second, first];
+  const seed = findClearingAngle(objectCenter, pocket, table, reference);
+  if (seed === null) {
+    return null;
+  }
+  const higherAngle = searchBoundary(objectCenter, pocket, table, seed, 1);
+  const lowerAngle = searchBoundary(objectCenter, pocket, table, seed, -1);
+  const leftLimit = directionFromAngle(lowerAngle);
+  const rightLimit = directionFromAngle(higherAngle);
   const mouthLeft = rayLinePoint(objectCenter, leftLimit, pocket.endpoints[0], pocket.endpoints[1]);
   const mouthRight = rayLinePoint(objectCenter, rightLimit, pocket.endpoints[0], pocket.endpoints[1]);
   if (!mouthLeft || !mouthRight) {
@@ -121,26 +108,26 @@ export function estimatePocketResult(input: {
 
   const pocket = pocketById(input.pocketId, table);
   const travel = Math.max(distance(input.objectCenter, pocket.aimPoint) + 120, 1);
-  const end = add(input.objectCenter, scale(contact.objectDirection, travel));
-  const jawHit = firstJawHit(
-    input.objectCenter,
-    contact.objectDirection,
-    pocket.jaws,
-    table.ballRadiusMm,
-    travel,
-  );
   const mouthHit = rayLinePoint(
     input.objectCenter,
     contact.objectDirection,
     pocket.endpoints[0],
     pocket.endpoints[1],
   );
-  const inWindow = directionInWindow(
-    contact.objectDirection,
-    window.leftLimit,
-    window.rightLimit,
+  const mouthTravel =
+    mouthHit === null ? travel : Math.max(distance(input.objectCenter, mouthHit), 1);
+  const incomingEnd = add(
+    input.objectCenter,
+    scale(contact.objectDirection, mouthTravel),
   );
-  const blocked = pathHitsSolid(input.objectCenter, end, table);
+  const jawHit = firstJawHit(
+    input.objectCenter,
+    contact.objectDirection,
+    pocket.jaws,
+    table.ballRadiusMm,
+    mouthTravel,
+  );
+  const blocked = pathHitsSolid(input.objectCenter, incomingEnd, table);
   const mouthSpan = sub(pocket.endpoints[1], pocket.endpoints[0]);
   const mouthLength = Math.max(length(mouthSpan), 1);
   const mouthAlong =
@@ -149,8 +136,14 @@ export function estimatePocketResult(input: {
       : dot(sub(mouthHit, pocket.endpoints[0]), mouthSpan) / (mouthLength * mouthLength);
   const landsInMouth =
     mouthAlong !== null && mouthAlong >= -0.02 && mouthAlong <= 1.02;
-  const canPot = inWindow && !blocked && landsInMouth;
-  const hitPoint = jawHit ?? mouthHit ?? end;
+  const canPot = !jawHit && !blocked && landsInMouth;
+  const tableExit = rayTableExit(
+    input.objectCenter,
+    contact.objectDirection,
+    table,
+  );
+  const hitPoint =
+    jawHit ?? (landsInMouth ? mouthHit : null) ?? tableExit ?? incomingEnd;
 
   if (jawHit) {
     return {
@@ -183,44 +176,101 @@ function emptyResult(
   };
 }
 
-function innerTangentDirection(
-  from: Vec2,
-  jaw: { center: Vec2; radiusMm: number },
-  otherJawCenter: Vec2,
-  clearRadius: number,
-): Vec2 | null {
-  const points = tangentPoints(from, jaw.center, clearRadius);
-  if (!points) {
-    return null;
+function findClearingAngle(
+  objectCenter: Vec2,
+  pocket: ReturnType<typeof pocketById>,
+  table: TableConfig,
+  reference: Vec2,
+): number | null {
+  const base = angleDeg(reference);
+  if (entryClears(objectCenter, pocket, table, directionFromAngle(base))) {
+    return base;
   }
-  const chosen =
-    distance(points[0], otherJawCenter) <= distance(points[1], otherJawCenter)
-      ? points[0]
-      : points[1];
-  return normalize(sub(chosen, from));
+  for (let delta = 0.2; delta <= 30; delta += 0.2) {
+    if (entryClears(objectCenter, pocket, table, directionFromAngle(base + delta))) {
+      return base + delta;
+    }
+    if (entryClears(objectCenter, pocket, table, directionFromAngle(base - delta))) {
+      return base - delta;
+    }
+  }
+  return null;
 }
 
-function tangentPoints(
-  from: Vec2,
-  center: Vec2,
-  radius: number,
-): [Vec2, Vec2] | null {
-  const delta = sub(center, from);
-  const dist = length(delta);
-  if (dist <= radius + 1e-6) {
-    return null;
+function searchBoundary(
+  objectCenter: Vec2,
+  pocket: ReturnType<typeof pocketById>,
+  table: TableConfig,
+  seedAngle: number,
+  stepSign: 1 | -1,
+): number {
+  let clearAngle = seedAngle;
+  let blockedAngle = seedAngle;
+  for (let delta = 0.2; delta <= 30; delta += 0.2) {
+    const candidate = seedAngle + stepSign * delta;
+    if (entryClears(objectCenter, pocket, table, directionFromAngle(candidate))) {
+      clearAngle = candidate;
+      blockedAngle = candidate;
+      continue;
+    }
+    blockedAngle = candidate;
+    break;
   }
-  const base = Math.atan2(delta.y, delta.x);
-  const alpha = Math.asin(Math.min(1, radius / dist));
-  const reach = Math.sqrt(dist * dist - radius * radius);
-  return [
-    add(from, scale({ x: Math.cos(base + alpha), y: Math.sin(base + alpha) }, reach)),
-    add(from, scale({ x: Math.cos(base - alpha), y: Math.sin(base - alpha) }, reach)),
-  ];
+  for (let i = 0; i < 18; i += 1) {
+    const mid = (clearAngle + blockedAngle) / 2;
+    if (entryClears(objectCenter, pocket, table, directionFromAngle(mid))) {
+      clearAngle = mid;
+    } else {
+      blockedAngle = mid;
+    }
+  }
+  return clearAngle;
 }
 
-function directionInWindow(direction: Vec2, left: Vec2, right: Vec2): boolean {
-  return cross(left, direction) >= -1e-9 && cross(direction, right) >= -1e-9;
+function entryClears(
+  objectCenter: Vec2,
+  pocket: ReturnType<typeof pocketById>,
+  table: TableConfig,
+  direction: Vec2,
+): boolean {
+  const mouthHit = rayLinePoint(
+    objectCenter,
+    direction,
+    pocket.endpoints[0],
+    pocket.endpoints[1],
+  );
+  if (!mouthHit) {
+    return false;
+  }
+  const mouthSpan = sub(pocket.endpoints[1], pocket.endpoints[0]);
+  const mouthLength = Math.max(length(mouthSpan), 1);
+  const mouthAlong =
+    dot(sub(mouthHit, pocket.endpoints[0]), mouthSpan) / (mouthLength * mouthLength);
+  if (mouthAlong < -0.02 || mouthAlong > 1.02) {
+    return false;
+  }
+  const mouthTravel = Math.max(distance(objectCenter, mouthHit), 1);
+  if (
+    firstJawHit(
+      objectCenter,
+      direction,
+      pocket.jaws,
+      table.ballRadiusMm,
+      mouthTravel,
+    )
+  ) {
+    return false;
+  }
+  return !pathHitsSolid(objectCenter, mouthHit, table);
+}
+
+function directionFromAngle(angle: number): Vec2 {
+  const radians = (angle * Math.PI) / 180;
+  return { x: Math.cos(radians), y: Math.sin(radians) };
+}
+
+function angleDeg(direction: Vec2): number {
+  return (Math.atan2(direction.y, direction.x) * 180) / Math.PI;
 }
 
 function firstJawHit(
@@ -249,6 +299,24 @@ function firstJawHit(
     }
   }
   return hit;
+}
+
+function rayTableExit(
+  origin: Vec2,
+  direction: Vec2,
+  table: TableConfig,
+): Vec2 | null {
+  const limits = [
+    direction.x > 1e-9 ? (table.halfLengthMm - origin.x) / direction.x : Number.POSITIVE_INFINITY,
+    direction.x < -1e-9 ? (-table.halfLengthMm - origin.x) / direction.x : Number.POSITIVE_INFINITY,
+    direction.y > 1e-9 ? (table.halfWidthMm - origin.y) / direction.y : Number.POSITIVE_INFINITY,
+    direction.y < -1e-9 ? (-table.halfWidthMm - origin.y) / direction.y : Number.POSITIVE_INFINITY,
+  ];
+  const travel = Math.min(...limits.filter((value) => value > 1e-4));
+  if (!Number.isFinite(travel)) {
+    return null;
+  }
+  return add(origin, scale(direction, travel));
 }
 
 function rayLinePoint(
