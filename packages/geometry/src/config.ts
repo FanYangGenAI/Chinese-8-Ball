@@ -133,10 +133,21 @@ export function overlayTableInput(
       corner_aim_inset:
         overlay.pockets?.corner_aim_inset ?? base.pockets?.corner_aim_inset,
       side_aim_inset: overlay.pockets?.side_aim_inset ?? base.pockets?.side_aim_inset,
+      jaw_style: overlay.pockets?.jaw_style ?? base.pockets?.jaw_style,
+      jaw_radius_mm: overlay.pockets?.jaw_radius_mm ?? base.pockets?.jaw_radius_mm,
       measured: overlay.pockets?.measured ?? base.pockets?.measured,
     },
     balls: {
       diameter: overlay.balls?.diameter ?? base.balls?.diameter,
+    },
+    physics: {
+      model: overlay.physics?.model ?? base.physics?.model,
+      ball_friction: overlay.physics?.ball_friction ?? base.physics?.ball_friction,
+      ball_restitution:
+        overlay.physics?.ball_restitution ?? base.physics?.ball_restitution,
+      default_stroke: overlay.physics?.default_stroke ?? base.physics?.default_stroke,
+      default_speed: overlay.physics?.default_speed ?? base.physics?.default_speed,
+      measured: overlay.physics?.measured ?? base.physics?.measured,
     },
     measurement: {
       status: overlay.measurement?.status ?? base.measurement?.status,
@@ -156,18 +167,21 @@ export function resolvePlayerConfig(input: PlayerConfigInput = {}): PlayerConfig
     isFiniteNumber(range[1]) &&
     range[0] <= range[1];
 
+  const usedFallback =
+    stature.fallbackUsed || eye.fallbackUsed || distance.fallbackUsed || lean.fallbackUsed;
   return {
     statureMm: stature.value,
     statureRangeMm: rangeOk ? [range[0] as number, range[1] as number] : [1680, 1700],
     eyeHeightMm: eye.value,
-    eyeHeightSource:
-      typeof input.eye_height_source === "string"
+    eyeHeightSource: eye.fallbackUsed
+      ? "estimated_from_stature"
+      : typeof input.eye_height_source === "string"
         ? input.eye_height_source
         : "estimated_from_stature",
     stanceDistanceToTableEdgeMm: distance.value,
     forwardLeanMm: lean.value,
-    measured: input.measured === true,
-    usedFallback: stature.fallbackUsed || eye.fallbackUsed || distance.fallbackUsed || lean.fallbackUsed,
+    measured: input.measured === true && !usedFallback,
+    usedFallback,
   };
 }
 
@@ -175,22 +189,31 @@ export function resolveDisplayConfig(input: DisplayConfigInput = {}): DisplayCon
   const viewing = numberOr(input.viewing_distance_mm, 600, 200, 2000);
   const fovMissing = input.fov_deg === undefined || input.fov_deg === null;
   const fov = numberOr(input.fov_deg, DEFAULT_VERTICAL_FOV_DEG, 20, 120);
-  const axis = input.fov_axis === "horizontal" ? "horizontal" : "vertical";
+  const axis =
+    fovMissing || fov.fallbackUsed
+      ? "vertical"
+      : input.fov_axis === "horizontal"
+        ? "horizontal"
+        : "vertical";
+  const diagonalInvalid =
+    input.diagonal_inch !== null &&
+    input.diagonal_inch !== undefined &&
+    (!isFiniteNumber(input.diagonal_inch) || input.diagonal_inch <= 0);
   const diagonal =
-    input.diagonal_inch === null || input.diagonal_inch === undefined
+    input.diagonal_inch === null || input.diagonal_inch === undefined || diagonalInvalid
       ? null
-      : isFiniteNumber(input.diagonal_inch)
-        ? input.diagonal_inch
-        : null;
+      : (input.diagonal_inch as number);
+  const usedFallback =
+    viewing.fallbackUsed || fov.fallbackUsed || fovMissing || diagonalInvalid;
 
   return {
     diagonalInch: diagonal,
     viewingDistanceMm: viewing.value,
     fovDeg: fov.value,
     fovAxis: axis,
-    calibrated: input.calibrated === true && !fovMissing && !fov.fallbackUsed,
+    calibrated: input.calibrated === true && !usedFallback,
     stereoSupported: input.stereo_supported === true,
-    usedFallback: viewing.fallbackUsed || fov.fallbackUsed || fovMissing,
+    usedFallback,
   };
 }
 

@@ -30,6 +30,7 @@ export {
   coreErrors,
   directionAngleDeg,
   mirrorPoint,
+  pocketDeviationMm,
   summarizeDirectionErrors,
   tangentialAxis,
 } from "./errors.js";
@@ -58,6 +59,14 @@ export {
   pathClearanceMm,
 } from "./legality.js";
 export type { LayoutIssue, LayoutLegality } from "./legality.js";
+export { explainShot, simulateStroke } from "./shot-sim.js";
+export type { RevealPhysics, ShotExplanation } from "./shot-sim.js";
+export {
+  DEFAULT_STROKE,
+  applyThrow,
+  comparisonStrokes,
+} from "./throw.js";
+export type { SpeedKind, StrokeInput, StrokeKind, ThrowResult } from "./throw.js";
 export {
   POCKET_IDS,
   pocketAimPoint,

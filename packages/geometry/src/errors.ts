@@ -49,6 +49,7 @@ export type ExplanatoryErrors = {
 
 export type AimErrors = CoreErrors & SecondaryErrors & ExplanatoryErrors;
 
+/** Geometric equality tolerance, not a human visual scoring threshold. */
 const CORRECT_POSITION_MM = 0.05;
 const CORRECT_ANGLE_DEG = 0.05;
 
@@ -181,8 +182,8 @@ export function aimErrors(input: {
   let objectDirectionErrorDeg: number | null = null;
   let pocketLateralDeviationMm: number | null = null;
 
-  if (collision.kind === "miss" || !collision.objectDirection) {
-    thickness = { kind: "miss" };
+  if (collision.kind === "miss" || !collision.transmitsMotion || !collision.objectDirection) {
+    thickness = collision.kind === "graze" ? { kind: "graze", estimatedThickness: 0, intendedThickness: null, thicknessDelta: null } : { kind: "miss" };
   } else {
     const estimatedThickness = thicknessFromImpact(
       collision.impactParameterMm,
@@ -206,6 +207,12 @@ export function aimErrors(input: {
       input.pocketAim,
       shot.pottingDirection,
     );
+    if (pocketLateralDeviationMm === null) {
+      objectDirectionErrorDeg = signedAngleDeg(
+        collision.objectDirection,
+        shot.pottingDirection,
+      );
+    }
   }
 
   return {
@@ -234,14 +241,17 @@ function signedAngleDeg(from: Vec2, to: Vec2): number {
   return cross < 0 ? -angle : angle;
 }
 
-function pocketDeviationMm(
+export function pocketDeviationMm(
   objectCenter: Vec2,
   objectDirection: Vec2,
   pocketAim: Vec2,
   pottingDirection: Vec2,
-): number {
-  const toPocket = sub(pocketAim, objectCenter);
-  const along = dot(toPocket, objectDirection);
-  const closest = add(objectCenter, scale(objectDirection, along));
-  return dot(sub(pocketAim, closest), perp(pottingDirection));
+): number | null {
+  const closing = dot(objectDirection, pottingDirection);
+  if (closing <= 1e-6) {
+    return null;
+  }
+  const travel = distance(objectCenter, pocketAim) / closing;
+  const hit = add(objectCenter, scale(objectDirection, travel));
+  return dot(sub(hit, pocketAim), perp(pottingDirection));
 }

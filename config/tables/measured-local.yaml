@@ -16,6 +16,12 @@ table:
     mouth_width: null
     corner_aim_inset: null
     side_aim_inset: null
+    jaw_style: null
+    jaw_radius_mm: null
+    measured: false
+  physics:
+    ball_friction: null
+    ball_restitution: null
     measured: false
   balls:
     diameter: null

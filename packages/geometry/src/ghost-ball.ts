@@ -28,11 +28,13 @@ export type FirstContact = {
   cueCenter: Vec2 | null;
   /** Point on the object-ball surface. Null on miss. */
   surfacePoint: Vec2 | null;
-  /** Unit direction from cue center at contact to object center. Null on miss. */
+  /** Unit direction from cue center at contact to object center. Null on miss or graze. */
   objectDirection: Vec2 | null;
   /** Signed impact parameter: cue path offset relative to object center, along perp(aim). */
   impactParameterMm: number | null;
   travelMm: number | null;
+  /** False for a miss or a tangent graze with no normal impulse. */
+  transmitsMotion: boolean;
 };
 
 const GRAZE_TOLERANCE_MM = 1e-6;
@@ -124,6 +126,7 @@ export function firstContact(
       objectDirection: null,
       impactParameterMm: impact,
       travelMm: null,
+      transmitsMotion: false,
     };
   }
 
@@ -135,6 +138,7 @@ export function firstContact(
       objectDirection: null,
       impactParameterMm: impact,
       travelMm: null,
+      transmitsMotion: false,
     };
   }
 
@@ -147,15 +151,18 @@ export function firstContact(
   const cueAtContact = add(cueCenter, scale(direction, Math.max(0, travel)));
   const objectDir = normalize(sub(objectCenter, cueAtContact));
   const graze = Math.abs(missDistance - diameter) <= GRAZE_TOLERANCE_MM;
+  const closing = objectDir ? dot(direction, objectDir) : 0;
+  const transmitsMotion = !graze && closing > 1e-6;
   return {
     kind: graze ? "graze" : "hit",
     cueCenter: cueAtContact,
     surfacePoint: objectDir
       ? add(objectCenter, scale(objectDir, -diameter / 2))
       : null,
-    objectDirection: objectDir,
+    objectDirection: transmitsMotion ? objectDir : null,
     impactParameterMm: impact,
     travelMm: Math.max(0, travel),
+    transmitsMotion,
   };
 }
 
@@ -167,6 +174,7 @@ function emptyContact(kind: CollisionKind): FirstContact {
     objectDirection: null,
     impactParameterMm: null,
     travelMm: null,
+    transmitsMotion: false,
   };
 }
 

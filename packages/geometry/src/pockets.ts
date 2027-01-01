@@ -15,6 +15,11 @@ export type PocketId = (typeof POCKET_IDS)[number];
 
 export type PocketKind = "corner" | "side";
 
+export type JawCircle = {
+  center: Vec2;
+  radiusMm: number;
+};
+
 export type PocketGeometry = {
   id: PocketId;
   kind: PocketKind;
@@ -23,6 +28,8 @@ export type PocketGeometry = {
   /** Geometric opening center after optional inset along the inward normal. */
   aimPoint: Vec2;
   inwardNormal: Vec2;
+  /** Solid jaw knuckles. A zero radius degenerates to the opening endpoints. */
+  jaws: readonly [JawCircle, JawCircle];
 };
 
 function cornerPocket(
@@ -46,6 +53,7 @@ function cornerPocket(
     y: -signY / Math.SQRT2,
   };
   const inset = table.cornerAimInsetMm;
+  const jawRadius = table.jawRadiusMm;
   return {
     id,
     kind: "corner",
@@ -55,6 +63,16 @@ function cornerPocket(
       y: openingCenter.y + inwardNormal.y * inset,
     },
     inwardNormal,
+    jaws: [
+      {
+        center: { x: alongRailX.x, y: alongRailX.y + signY * jawRadius },
+        radiusMm: jawRadius,
+      },
+      {
+        center: { x: alongRailY.x + signX * jawRadius, y: alongRailY.y },
+        radiusMm: jawRadius,
+      },
+    ],
   };
 }
 
@@ -68,18 +86,28 @@ function sidePocket(
   const openingCenter = { x: 0, y: signY * b };
   const inwardNormal = { x: 0, y: -signY };
   const inset = table.sideAimInsetMm;
+  const jawRadius = table.jawRadiusMm;
+  const left = { x: -halfMouth, y: signY * b };
+  const right = { x: halfMouth, y: signY * b };
   return {
     id,
     kind: "side",
-    endpoints: [
-      { x: -halfMouth, y: signY * b },
-      { x: halfMouth, y: signY * b },
-    ],
+    endpoints: [left, right],
     aimPoint: {
       x: openingCenter.x + inwardNormal.x * inset,
       y: openingCenter.y + inwardNormal.y * inset,
     },
     inwardNormal,
+    jaws: [
+      {
+        center: { x: left.x - jawRadius, y: left.y },
+        radiusMm: jawRadius,
+      },
+      {
+        center: { x: right.x + jawRadius, y: right.y },
+        radiusMm: jawRadius,
+      },
+    ],
   };
 }
 

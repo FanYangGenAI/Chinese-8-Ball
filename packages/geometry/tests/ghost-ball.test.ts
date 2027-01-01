@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { coreErrors } from "../src/errors.js";
 import {
   cutAngleDeg,
   firstContact,
@@ -18,13 +19,25 @@ describe("ghost ball and contact", () => {
     expectVecClose(shot!.contactPoint, { x: -28.575, y: 0 });
   });
 
-  it("keeps the ghost ball independent of cue-ball position", () => {
+  it("keeps the ghost ball and core errors independent of cue-ball position", () => {
     const objectCenter = { x: 200, y: 80 };
     const pocketAim = pocketAimPoint("top-right");
     const ghost = ghostBallCenter(objectCenter, pocketAim);
     expect(ghost).not.toBeNull();
-    const ghostAgain = ghostBallCenter(objectCenter, pocketAim);
-    expectVecClose(ghost!, ghostAgain!);
+    const estimate = { x: ghost!.x + 4, y: ghost!.y - 3 };
+    const first = coreErrors(estimate, objectCenter, pocketAim)!;
+    const second = coreErrors(estimate, objectCenter, pocketAim)!;
+    expectVecClose(ghost!, ghostBallCenter(objectCenter, pocketAim)!);
+    expectClose(first.radialErrorMm, second.radialErrorMm);
+    expectClose(first.tangentialErrorMm, second.tangentialErrorMm);
+    const shotA = shotGeometry(objectCenter, pocketAim)!;
+    const cueA = { x: shotA.ghostCenter.x - 280, y: shotA.ghostCenter.y - 40 };
+    const cueB = { x: shotA.ghostCenter.x - 120, y: shotA.ghostCenter.y + 160 };
+    const cutA = cutAngleDeg(cueA, shotA.ghostCenter, shotA.pottingDirection);
+    const cutB = cutAngleDeg(cueB, shotA.ghostCenter, shotA.pottingDirection);
+    expect(cutA).not.toBeNull();
+    expect(cutB).not.toBeNull();
+    expect(Math.abs(cutA! - cutB!)).toBeGreaterThan(1);
   });
 
   it("reports about 30 degrees for a half-ball cut", () => {

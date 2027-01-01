@@ -25,9 +25,19 @@ table:
     aim_point: geometric_center
     corner_aim_inset: 0
     side_aim_inset: 0
+    jaw_style: rounded
+    jaw_radius_mm: 15
     measured: false
   balls:
     diameter: 57.15
+  physics:
+    model: cit-sit-v1
+    ball_friction: 0.06
+    ball_restitution: 0.95
+    default_stroke: stun
+    default_speed: medium
+    measured: false
+    notes: Unmeasured contact and jaw fallbacks for post-reveal explanation only.
   spots:
     foot_spot_from_top_cushion: 635
   measurement:

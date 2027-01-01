@@ -1,10 +1,14 @@
 import {
   BALL_DIAMETER_MM,
+  DEFAULT_BALL_FRICTION,
+  DEFAULT_BALL_RESTITUTION,
   DEFAULT_CUSHION_NOSE_FALLBACK_MM,
   DEFAULT_CUSHION_TOP_MM,
+  DEFAULT_JAW_RADIUS_MM,
   DEFAULT_POCKET_MOUTH_MM,
   TABLE_LENGTH_MM,
   TABLE_WIDTH_MM,
+  THROW_MODEL_VERSION,
 } from "./constants.js";
 import { isFiniteNumber } from "./vec.js";
 
@@ -26,6 +30,12 @@ export type TableConfig = {
   pocketMouthWidthMm: number;
   cornerAimInsetMm: number;
   sideAimInsetMm: number;
+  jawStyle: "rounded" | "point";
+  jawRadiusMm: number;
+  ballFriction: number;
+  ballRestitution: number;
+  throwModel: string;
+  physicsMeasured: boolean;
   cushionTopFromFloorMm: number;
   clothFromFloorMm: number;
   ballCenterFromFloorMm: number;
@@ -55,10 +65,20 @@ export type TableConfigInput = {
     mouth_width?: unknown;
     corner_aim_inset?: unknown;
     side_aim_inset?: unknown;
+    jaw_style?: unknown;
+    jaw_radius_mm?: unknown;
     measured?: unknown;
   };
   balls?: {
     diameter?: unknown;
+  };
+  physics?: {
+    model?: unknown;
+    ball_friction?: unknown;
+    ball_restitution?: unknown;
+    default_stroke?: unknown;
+    default_speed?: unknown;
+    measured?: unknown;
   };
   measurement?: {
     status?: unknown;
@@ -145,49 +165,68 @@ export function resolveClothHeightMm(input: {
 
 export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
   const unitsFallback = input.units !== undefined && input.units !== "mm";
+  const source = unitsFallback ? {} : input;
   const length = positiveNumber(
-    input.playing_surface?.length,
+    source.playing_surface?.length,
     TABLE_LENGTH_MM,
     1800,
     3200,
   );
   const width = positiveNumber(
-    input.playing_surface?.width,
+    source.playing_surface?.width,
     TABLE_WIDTH_MM,
     900,
     1800,
   );
   const diameter = positiveNumber(
-    input.balls?.diameter,
+    source.balls?.diameter,
     BALL_DIAMETER_MM,
     50,
     65,
   );
   const mouth = positiveNumber(
-    input.pockets?.mouth_width,
+    source.pockets?.mouth_width,
     DEFAULT_POCKET_MOUTH_MM,
     60,
     120,
   );
-  const cornerInset = nonNegativeNumber(input.pockets?.corner_aim_inset, 0, 40);
-  const sideInset = nonNegativeNumber(input.pockets?.side_aim_inset, 0, 40);
+  const cornerInset = nonNegativeNumber(source.pockets?.corner_aim_inset, 0, 40);
+  const sideInset = nonNegativeNumber(source.pockets?.side_aim_inset, 0, 40);
+  const jawStyle = source.pockets?.jaw_style === "point" ? "point" : "rounded";
+  const jawRadius = nonNegativeNumber(
+    source.pockets?.jaw_radius_mm,
+    jawStyle === "point" ? 0 : DEFAULT_JAW_RADIUS_MM,
+    40,
+  );
+  const friction = positiveNumber(
+    source.physics?.ball_friction,
+    DEFAULT_BALL_FRICTION,
+    0.01,
+    0.2,
+  );
+  const restitution = positiveNumber(
+    source.physics?.ball_restitution,
+    DEFAULT_BALL_RESTITUTION,
+    0.5,
+    1,
+  );
   const noseFallback = positiveNumber(
-    input.height?.cushion_nose_fallback,
+    source.height?.cushion_nose_fallback,
     DEFAULT_CUSHION_NOSE_FALLBACK_MM,
     20,
     60,
   );
   const cushionTop = optionalPositiveNumber(
-    input.height?.cushion_top_from_floor,
+    source.height?.cushion_top_from_floor,
     700,
     1000,
   );
   const clothMeasured = optionalPositiveNumber(
-    input.height?.cloth_from_floor,
+    source.height?.cloth_from_floor,
     650,
     980,
   );
-  const cushionNose = optionalPositiveNumber(input.height?.cushion_nose, 20, 60);
+  const cushionNose = optionalPositiveNumber(source.height?.cushion_nose, 20, 60);
 
   const missingTopUsesDefault =
     cushionTop === null &&
@@ -212,6 +251,9 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     cornerInset.fallbackUsed ||
     sideInset.fallbackUsed ||
     noseFallback.fallbackUsed ||
+    jawRadius.fallbackUsed ||
+    friction.fallbackUsed ||
+    restitution.fallbackUsed ||
     height.source !== "measured-cloth";
 
   return {
@@ -226,13 +268,22 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     pocketMouthWidthMm: mouth.value,
     cornerAimInsetMm: cornerInset.value,
     sideAimInsetMm: sideInset.value,
+    jawStyle,
+    jawRadiusMm: jawStyle === "point" ? 0 : jawRadius.value,
+    ballFriction: friction.value,
+    ballRestitution: restitution.value,
+    throwModel:
+      typeof source.physics?.model === "string" ? source.physics.model : THROW_MODEL_VERSION,
+    physicsMeasured: source.physics?.measured === true,
     cushionTopFromFloorMm: cushionTop ?? DEFAULT_CUSHION_TOP_MM,
     clothFromFloorMm: height.clothFromFloorMm,
     ballCenterFromFloorMm: height.clothFromFloorMm + ballRadiusMm,
     cushionNoseMm: cushionNose,
     cushionNoseFallbackMm: noseFallback.value,
     heightSource: height.source,
-    measured: input.height?.measured === true || input.measurement?.status === "measured",
+    measured:
+      !unitsFallback &&
+      (input.height?.measured === true || input.measurement?.status === "measured"),
     usedFallback,
   };
 }
@@ -252,8 +303,16 @@ export const DEFAULT_TABLE = resolveTableConfig({
     mouth_width: DEFAULT_POCKET_MOUTH_MM,
     corner_aim_inset: 0,
     side_aim_inset: 0,
+    jaw_style: "rounded",
+    jaw_radius_mm: DEFAULT_JAW_RADIUS_MM,
     measured: false,
   },
   balls: { diameter: BALL_DIAMETER_MM },
+  physics: {
+    model: THROW_MODEL_VERSION,
+    ball_friction: DEFAULT_BALL_FRICTION,
+    ball_restitution: DEFAULT_BALL_RESTITUTION,
+    measured: false,
+  },
   measurement: { status: "default" },
 });

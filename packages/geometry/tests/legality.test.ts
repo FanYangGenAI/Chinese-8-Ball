@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { checkLayoutLegality, isBallOnTable } from "../src/legality.js";
+import {
+  checkLayoutLegality,
+  isBallOnTable,
+  isFrozenToRail,
+  pathClearanceMm,
+} from "../src/legality.js";
 import { DEFAULT_TABLE } from "../src/table.js";
 
 describe("layout legality", () => {
@@ -31,12 +36,25 @@ describe("layout legality", () => {
     expect(ghostOff.issues).toContain("ghost-off-table");
   });
 
-  it("allows a frozen object ball when the potting line stays clear", () => {
-    const frozenY = DEFAULT_TABLE.halfWidthMm - DEFAULT_TABLE.ballRadiusMm;
-    const objectCenter = { x: 0, y: frozenY };
+  it("does not treat a ball in front of the side pocket as frozen", () => {
+    const pocketFrontY = DEFAULT_TABLE.halfWidthMm - DEFAULT_TABLE.ballRadiusMm;
+    const objectCenter = { x: 0, y: pocketFrontY };
     expect(isBallOnTable(objectCenter)).toBe(true);
     const result = checkLayoutLegality({
       cueCenter: { x: 0, y: 200 },
+      objectCenter,
+      pocketId: "top-side",
+    });
+    expect(result.frozenToRail).toBe(false);
+    expect(result.legal).toBe(true);
+  });
+
+  it("detects a ball frozen to a solid side cushion", () => {
+    const frozenY = DEFAULT_TABLE.halfWidthMm - DEFAULT_TABLE.ballRadiusMm;
+    const objectCenter = { x: 200, y: frozenY };
+    expect(isFrozenToRail(objectCenter)).toBe(true);
+    const result = checkLayoutLegality({
+      cueCenter: { x: 200, y: 200 },
       objectCenter,
       pocketId: "top-side",
     });
