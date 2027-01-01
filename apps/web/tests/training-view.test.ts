@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { CROUCH_MIN_EYE_HEIGHT_MM } from "../src/camera/observation";
 import {
   ADDRESS_BEHIND_CUE_MM,
-  ADDRESS_LATERAL_TOLERANCE_MM,
+  PLACE_BEHIND_MAX_MM,
+  PLACE_BEHIND_MIN_MM,
+  PLACE_LATERAL_TOLERANCE_MM,
   addressEyePosition,
   adjustObserveDistance,
   canApproachShotLine,
@@ -164,7 +166,11 @@ describe("training observation and address", () => {
       stanceDistanceMm: 400,
     };
     expect(canApproachShotLine(runtime, view, DEFAULT_LAYOUT)).toBe(true);
-    expect(evaluateAddress(runtime, view, DEFAULT_LAYOUT).addressed).toBe(false);
+    const nearLine = evaluateAddress(runtime, view, DEFAULT_LAYOUT);
+    expect(nearLine.addressed).toBe(true);
+    expect(nearLine.lateralMm).toBeLessThanOrEqual(PLACE_LATERAL_TOLERANCE_MM);
+    expect(nearLine.behindMm).toBeGreaterThan(1000);
+    expect(nearLine.behindMm).toBeLessThanOrEqual(PLACE_BEHIND_MAX_MM);
 
     for (let step = 0; step < 24; step += 1) {
       view = adjustObserveDistance(runtime, view, DEFAULT_LAYOUT, -40, false);
@@ -173,8 +179,8 @@ describe("training observation and address", () => {
     expect(view.approachT).toBeGreaterThan(0.6);
     const check = evaluateAddress(runtime, view, DEFAULT_LAYOUT);
     expect(check.addressed).toBe(true);
-    expect(check.behindMm).toBeGreaterThanOrEqual(500);
-    expect(check.behindMm).toBeLessThanOrEqual(1000);
+    expect(check.behindMm).toBeGreaterThanOrEqual(PLACE_BEHIND_MIN_MM);
+    expect(check.behindMm).toBeLessThanOrEqual(PLACE_BEHIND_MAX_MM);
 
     const released = releaseAddressToApproach(
       runtime,
@@ -192,7 +198,7 @@ describe("training observation and address", () => {
     ).toBeLessThan(80);
   });
 
-  it("accepts a manually placed eye inside the lateral and behind-cue window", () => {
+  it("accepts a manually placed eye near the cue-ball shot line", () => {
     const runtime = resolveRuntimeConfig({});
     const direction = {
       x: DEFAULT_LAYOUT.object.x - DEFAULT_LAYOUT.cue.x,
@@ -205,11 +211,11 @@ describe("training observation and address", () => {
       x:
         DEFAULT_LAYOUT.cue.x -
         unit.x * 820 +
-        right.x * (ADDRESS_LATERAL_TOLERANCE_MM - 1),
+        right.x * (PLACE_LATERAL_TOLERANCE_MM - 1),
       y:
         DEFAULT_LAYOUT.cue.y -
         unit.y * 820 +
-        right.y * (ADDRESS_LATERAL_TOLERANCE_MM - 1),
+        right.y * (PLACE_LATERAL_TOLERANCE_MM - 1),
       z: runtime.player.eyeHeightMm,
     };
     const lookPoint = {
@@ -229,9 +235,9 @@ describe("training observation and address", () => {
       DEFAULT_LAYOUT,
       runtime.table.ballCenterFromFloorMm,
     );
-    expect(check.lateralMm).toBeLessThanOrEqual(ADDRESS_LATERAL_TOLERANCE_MM);
-    expect(check.behindMm).toBeGreaterThanOrEqual(500);
-    expect(check.behindMm).toBeLessThanOrEqual(1000);
+    expect(check.lateralMm).toBeLessThanOrEqual(PLACE_LATERAL_TOLERANCE_MM);
+    expect(check.behindMm).toBeGreaterThanOrEqual(PLACE_BEHIND_MIN_MM);
+    expect(check.behindMm).toBeLessThanOrEqual(PLACE_BEHIND_MAX_MM);
     expect(check.addressed).toBe(true);
 
     const tooFar = evaluateAddressPose(
@@ -240,7 +246,7 @@ describe("training observation and address", () => {
       DEFAULT_LAYOUT,
       runtime.table.ballCenterFromFloorMm,
     );
-    expect(tooFar.lateralMm).toBeGreaterThan(ADDRESS_LATERAL_TOLERANCE_MM);
+    expect(tooFar.lateralMm).toBeGreaterThan(PLACE_LATERAL_TOLERANCE_MM);
     expect(tooFar.addressed).toBe(false);
   });
 

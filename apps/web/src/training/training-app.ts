@@ -1381,7 +1381,7 @@ export function startTrainingApp(): void {
     if (addressed) {
       return estimate
         ? `已放置估计点，可用 WASD 或方向键微调后确认。${pocket}`
-        : `已入位，请放置估计点。${pocket}`;
+        : `已回到击球线附近，请放置估计点。${pocket}`;
     }
     return `${statusNote || "自由观察。回到击球线附近后即可放置估计点。"}${pocket}`;
   }

@@ -11,6 +11,9 @@ export const ADDRESS_LATERAL_TOLERANCE_MM = 80;
 export const ADDRESS_HEADING_TOLERANCE_DEG = 4;
 export const ADDRESS_BEHIND_MIN_MM = 500;
 export const ADDRESS_BEHIND_MAX_MM = 1000;
+export const PLACE_LATERAL_TOLERANCE_MM = 280;
+export const PLACE_BEHIND_MIN_MM = 250;
+export const PLACE_BEHIND_MAX_MM = 2400;
 export const ADDRESS_LOOK_CORRIDOR_MM = 180;
 export const ADDRESS_LOOK_OBJECT_MM = 160;
 export const OUTER_FRAME_MARGIN_MM = 40;
@@ -303,9 +306,9 @@ export function evaluateAddressPose(
     : false;
   const lookOnTargetArea = lookOnCorridor || lookOnObject;
   const addressed =
-    lateralMm <= ADDRESS_LATERAL_TOLERANCE_MM &&
-    behindMm >= ADDRESS_BEHIND_MIN_MM &&
-    behindMm <= ADDRESS_BEHIND_MAX_MM &&
+    lateralMm <= PLACE_LATERAL_TOLERANCE_MM &&
+    behindMm >= PLACE_BEHIND_MIN_MM &&
+    behindMm <= PLACE_BEHIND_MAX_MM &&
     lookOnTargetArea;
   return {
     addressed,
