@@ -11,9 +11,12 @@
   },
   "dependencies": {
     "@chinese-8-ball/geometry": "workspace:*",
-    "@chinese-8-ball/schemas": "workspace:*"
+    "@chinese-8-ball/schemas": "workspace:*",
+    "three": "^0.188.0",
+    "yaml": "^2.6.1"
   },
   "devDependencies": {
+    "@types/three": "^0.188.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.6"
   }
