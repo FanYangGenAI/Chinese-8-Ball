@@ -1,0 +1,16 @@
+{
+  "name": "@chinese-8-ball/schemas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./session.schema.json": "./schemas/session.schema.json",
+    "./clip.schema.json": "./schemas/clip.schema.json",
+    "./camera.schema.json": "./schemas/camera.schema.json",
+    "./sync-marker.schema.json": "./schemas/sync-marker.schema.json",
+    "./shot.schema.json": "./schemas/shot.schema.json"
+  },
+  "scripts": {
+    "lint": "node -e \"console.log('schemas: json contracts only')\""
+  }
+}

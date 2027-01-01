@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chinese-8-ball.local/schemas/camera.schema.json",
+  "title": "Camera",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "role"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable camera identifier within a session."
+    },
+    "role": {
+      "type": "string",
+      "enum": ["overhead", "side", "cue_closeup", "player", "other"],
+      "description": "Intended viewpoint of this camera."
+    },
+    "deviceLabel": {
+      "type": "string",
+      "description": "Human-readable device name, such as a phone or camera model."
+    },
+    "intrinsics": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Reserved for later camera calibration.",
+      "properties": {
+        "imageWidth": { "type": "integer", "minimum": 1 },
+        "imageHeight": { "type": "integer", "minimum": 1 },
+        "fx": { "type": "number" },
+        "fy": { "type": "number" },
+        "cx": { "type": "number" },
+        "cy": { "type": "number" }
+      }
+    },
+    "extrinsics": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Reserved table-to-camera pose in the shared table frame.",
+      "properties": {
+        "rotation": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 9,
+          "maxItems": 9
+        },
+        "translationMm": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      }
+    }
+  }
+}

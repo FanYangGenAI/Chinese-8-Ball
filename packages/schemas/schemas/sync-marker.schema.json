@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chinese-8-ball.local/schemas/sync-marker.schema.json",
+  "title": "SyncMarker",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "sessionId", "kind"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["impact_audio", "visual_flash", "trajectory_correlation", "file_timestamp", "manual"],
+      "description": "Evidence used to align clips. File timestamps are a weak signal."
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "observations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clipId", "timeMs"],
+        "properties": {
+          "clipId": { "type": "string", "minLength": 1 },
+          "timeMs": { "type": "number", "minimum": 0 },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  }
+}

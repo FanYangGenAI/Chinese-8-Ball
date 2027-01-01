@@ -1,0 +1,31 @@
+[project]
+name = "chinese-8-ball"
+version = "0.1.0"
+description = "Chinese 8-ball aiming practice and multi-camera session analysis"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "chinese-8-ball-api",
+  "chinese-8-ball-vision",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.8"]
+
+[tool.uv.sources]
+chinese-8-ball-api = { workspace = true }
+chinese-8-ball-vision = { workspace = true }
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["apps/api", "services/vision"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["apps/api/src", "services/vision/src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

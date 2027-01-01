@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chinese-8-ball.local/schemas/session.schema.json",
+  "title": "Session",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "createdAt", "cameras", "clips"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lengthMm": { "type": "number", "exclusiveMinimum": 0 },
+        "widthMm": { "type": "number", "exclusiveMinimum": 0 },
+        "ballDiameterMm": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "cameras": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "camera.schema.json"
+      }
+    },
+    "clips": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "clip.schema.json"
+      }
+    },
+    "syncMarkers": {
+      "type": "array",
+      "items": {
+        "$ref": "sync-marker.schema.json"
+      }
+    },
+    "shots": {
+      "type": "array",
+      "items": {
+        "$ref": "shot.schema.json"
+      }
+    }
+  }
+}

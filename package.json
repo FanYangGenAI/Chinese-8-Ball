@@ -1,0 +1,13 @@
+{
+  "name": "chinese-8-ball",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @chinese-8-ball/web dev",
+    "dev:api": "uv run --package chinese-8-ball-api uvicorn chinese_8_ball_api.main:app --reload --host 127.0.0.1 --port 8000",
+    "lint": "pnpm -r --if-present lint && uv run ruff check apps/api services/vision"
+  }
+}

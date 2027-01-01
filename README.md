@@ -1,2 +1,60 @@
 # Chinese-8-Ball
-Help me improve Chinese 8-Ball's skills
+
+帮助练习中式八球：用 3D 页面做瞄准训练，并分析同一次练球中多台设备同时拍摄的视频。
+
+当前仓库是 monorepo 骨架，只划分 Web、API、共享契约和视觉流水线的边界，尚未实现瞄准或视频分析。
+
+## 目录
+
+```text
+apps/web            Vite + TypeScript 页面入口
+apps/api            FastAPI 本地服务
+packages/schemas    Session / Clip / Camera / SyncMarker / Shot 契约
+packages/geometry   球台尺寸与坐标系占位
+services/vision     多机位视觉流水线占位
+docs/               架构与领域说明
+data/raw            本地原始视频，不入库
+data/processed      本地中间结果，不入库
+```
+
+更细的分层见 [docs/architecture.md](docs/architecture.md)，多机位模型见 [docs/domain.md](docs/domain.md)。
+
+## 环境
+
+- Node.js 20+
+- pnpm 9+
+- Python 3.12+
+- uv
+
+## 安装
+
+```bash
+pnpm install
+uv sync
+```
+
+## 启动
+
+```bash
+pnpm dev:web
+pnpm dev:api
+```
+
+- Web: http://127.0.0.1:5173
+- API 健康检查: http://127.0.0.1:8000/health
+
+## 检查
+
+```bash
+pnpm lint
+```
+
+确认视觉包可导入：
+
+```bash
+uv run --package chinese-8-ball-vision python -c "from chinese_8_ball_vision import describe_pipeline; print(describe_pipeline())"
+```
+
+## 数据约定
+
+练习视频和分析中间结果只放在本地 `data/`，不要提交到 Git。

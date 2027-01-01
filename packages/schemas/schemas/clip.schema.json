@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chinese-8-ball.local/schemas/clip.schema.json",
+  "title": "Clip",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "sessionId", "cameraId", "sourcePath"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cameraId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourcePath": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Local path or object key of the uploaded video. Never committed to Git."
+    },
+    "deviceLabel": {
+      "type": "string"
+    },
+    "durationMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "nominalFps": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Wall-clock start time if available. Treated as a weak sync signal."
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

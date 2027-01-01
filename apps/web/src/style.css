@@ -1,0 +1,41 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", sans-serif;
+  background: #101612;
+  color: #e8f0ea;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+#app {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 48px 24px;
+}
+
+h1 {
+  margin: 0 0 12px;
+  font-size: 2rem;
+}
+
+p {
+  line-height: 1.6;
+  color: #c5d4c9;
+}
+
+.meta {
+  margin-top: 32px;
+  padding: 16px 18px;
+  border: 1px solid #2c4034;
+  border-radius: 12px;
+  background: #17211b;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9rem;
+}

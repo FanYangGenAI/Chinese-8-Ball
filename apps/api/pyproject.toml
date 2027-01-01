@@ -1,0 +1,13 @@
+[project]
+name = "chinese-8-ball-api"
+version = "0.1.0"
+description = "Local HTTP API for Chinese 8-ball sessions and analysis jobs"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

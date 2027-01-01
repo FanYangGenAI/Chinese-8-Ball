@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chinese-8-ball.local/schemas/shot.schema.json",
+  "title": "Shot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "sessionId", "index"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-based shot order inside the session."
+    },
+    "startMs": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Shot start on the synchronized session timeline."
+    },
+    "endMs": {
+      "type": "number",
+      "minimum": 0
+    },
+    "cueBallId": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}

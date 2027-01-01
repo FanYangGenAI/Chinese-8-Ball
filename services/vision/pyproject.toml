@@ -1,0 +1,10 @@
+[project]
+name = "chinese-8-ball-vision"
+version = "0.1.0"
+description = "Multi-camera vision pipeline placeholder for Chinese 8-ball sessions"
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
