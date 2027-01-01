@@ -24,7 +24,7 @@ import {
   type TrainingViewState,
 } from "../camera/training-view";
 import { loadBrowserRuntimeConfig } from "../config/load-runtime";
-import { nudgeEstimate, nudgeStepMm } from "../interaction/nudge";
+import { isNudgeKey, nudgeEstimate, nudgeStepMm } from "../interaction/nudge";
 import { pickBallCenterPlane, pointerNdc } from "../interaction/plane-pick";
 import { createTableScene } from "../scene/create-scene";
 import { createTrainingOverlays } from "../scene/training-overlays";
@@ -145,7 +145,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动母球和目标球。左键绕台，滚轮调整站距。W / 上键升高眼高，S / 下键蹲下降低眼高，用来俯身看进球点。入位后左键粗放估计点；已放置时方向键 1 mm、Shift 5 mm 微调，此时用 W / S 改眼高。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动母球和目标球。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -422,26 +422,22 @@ export function startTrainingApp(): void {
   }
 
   function onKeyDown(event: KeyboardEvent): void {
+    if (estimateNudgeActive() && estimate && isNudgeKey(event.key)) {
+      const direction = cueToObjectDirection(layout);
+      if (!direction) {
+        return;
+      }
+      event.preventDefault();
+      estimate = nudgeEstimate(estimate, event.key, direction, nudgeStepMm(event.shiftKey));
+      render();
+      return;
+    }
     const standUp = event.key === "ArrowUp" || event.key === "w" || event.key === "W";
     const crouchDown = event.key === "ArrowDown" || event.key === "s" || event.key === "S";
-    if ((standUp || crouchDown) && !(estimateNudgeActive() && event.key.startsWith("Arrow"))) {
+    if (standUp || crouchDown) {
       event.preventDefault();
       setEyeHeight(view.eyeHeightMm + (standUp ? 10 : -10));
-      return;
     }
-    if (!estimateNudgeActive() || !estimate) {
-      return;
-    }
-    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
-      return;
-    }
-    const direction = cueToObjectDirection(layout);
-    if (!direction) {
-      return;
-    }
-    event.preventDefault();
-    estimate = nudgeEstimate(estimate, event.key, direction, nudgeStepMm(event.shiftKey));
-    render();
   }
 
   function startTrial(): void {
@@ -883,7 +879,7 @@ export function startTrainingApp(): void {
     }
     if (addressed) {
       return estimate
-        ? "已放置估计点，可用方向键微调后确认。"
+        ? "已放置估计点，可用 WASD 或方向键微调后确认。"
         : "已入位，请放置估计点。";
     }
     return statusNote || "自由观察。未入位时不能放置，请先回到入位。";

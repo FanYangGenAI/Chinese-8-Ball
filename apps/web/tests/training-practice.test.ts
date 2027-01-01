@@ -38,8 +38,10 @@ describe("practice layout, placement, and reveal", () => {
     const start = { x: 10, y: 20 };
     const one = nudgeEstimate(start, "ArrowUp", direction, nudgeStepMm(false));
     const five = nudgeEstimate(start, "ArrowRight", direction, nudgeStepMm(true));
+    const wasd = nudgeEstimate(start, "w", direction, nudgeStepMm(false));
     expect(Math.hypot(one.x - start.x, one.y - start.y)).toBeCloseTo(1, 6);
     expect(Math.hypot(five.x - start.x, five.y - start.y)).toBeCloseTo(5, 6);
+    expect(wasd).toEqual(one);
   });
 
   it("hides truth and helpers until practice reveal, then shows them", () => {
