@@ -138,11 +138,11 @@ export function startTrainingApp(): void {
           <button id="retry-persist" type="button">重试入库</button>
         </div>
         <label class="slider"><span>眼高</span><strong id="eye-value"></strong><input id="eye" type="range" min="${CROUCH_MIN_EYE_HEIGHT_MM}" max="${runtime.player.eyeHeightMm}" step="1" /></label>
-        <label class="slider"><span>站距</span><strong id="stance-value"></strong><input id="stance" type="range" min="0" max="900" step="5" /></label>
-        <label class="slider"><span>视线俯仰</span><strong id="pitch-value"></strong><input id="pitch" type="range" min="-55" max="8" step="0.5" /></label>
+        <p class="readout"><span>站距</span><strong id="stance-value"></strong></p>
+        <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动母球和目标球。作答时左键绕台，右键转视线。入位后左键粗放估计点，方向键 1 mm、Shift 5 mm 微调。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动母球和目标球。左键绕台，滚轮调整站距，右键转视线和俯仰。入位后左键粗放估计点，方向键 1 mm、Shift 5 mm 微调。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -204,11 +204,7 @@ export function startTrainingApp(): void {
 
   function bindControls(): void {
     const eye = input("#eye");
-    const stance = input("#stance");
-    const pitch = input("#pitch");
     eye.value = String(view.eyeHeightMm);
-    stance.value = String(view.stanceDistanceMm);
-    pitch.value = String(view.lookPitchDeg);
 
     eye.addEventListener("input", () => {
       view = {
@@ -218,27 +214,6 @@ export function startTrainingApp(): void {
       if (view.mode === "address") {
         view = snapToAddress(runtime, view, layout);
       }
-      render();
-    });
-    stance.addEventListener("input", () => {
-      if (phase !== "reveal" && phase !== "blind-summary" && view.mode === "address") {
-        view = leaveAddressToFree(runtime, view, layout);
-      }
-      view = {
-        ...view,
-        stanceDistanceMm: Number(stance.value),
-        mode: phase === "reveal" || phase === "blind-summary" ? "review" : "free",
-        reviewTopDown: false,
-        reviewEye: null,
-      };
-      render();
-    });
-    pitch.addEventListener("input", () => {
-      view = {
-        ...view,
-        lookPitchDeg: Number(pitch.value),
-        lookCustomized: true,
-      };
       render();
     });
 
@@ -392,7 +367,10 @@ export function startTrainingApp(): void {
           reviewEye: null,
           stanceDistanceMm: Math.min(
             900,
-            Math.max(reviewing ? 0 : 200, view.stanceDistanceMm + Math.sign(event.deltaY) * 20),
+            Math.max(
+              reviewing ? 0 : 200,
+              view.stanceDistanceMm + event.deltaY * 0.35,
+            ),
           ),
         };
         render();
@@ -683,11 +661,7 @@ export function startTrainingApp(): void {
     const legality = layoutLegality(runtime, layout);
     const reviewing = phase === "reveal" || phase === "blind-summary";
     setText("#eye-value", `${view.eyeHeightMm} mm`);
-    setText("#stance-value", `${view.stanceDistanceMm} mm`);
-    const pitch = document.querySelector<HTMLInputElement>("#pitch");
-    if (pitch && document.activeElement !== pitch) {
-      pitch.value = String(view.lookPitchDeg);
-    }
+    setText("#stance-value", `${Math.round(view.stanceDistanceMm)} mm`);
     setText("#pitch-value", `${view.lookPitchDeg.toFixed(1)}°`);
     const place = document.querySelector("#place-flag");
     if (place) {

@@ -91,10 +91,20 @@ label.slider input {
   grid-column: 1 / -1;
 }
 
-label.slider strong {
+label.slider strong,
+.readout strong {
   font-variant-numeric: tabular-nums;
   color: #f0d48a;
   font-weight: 600;
+}
+
+.readout {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 4px;
+  margin: 0 0 10px;
+  font-size: 0.9rem;
 }
 
 .hint {
