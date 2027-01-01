@@ -13,6 +13,7 @@
     "@babylonjs/core": "^9.40.0",
     "@chinese-8-ball/geometry": "workspace:*",
     "@chinese-8-ball/schemas": "workspace:*",
+    "earcut": "^3.3.0",
     "three": "^0.188.0",
     "yaml": "^2.6.1"
   },
