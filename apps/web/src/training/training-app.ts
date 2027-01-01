@@ -13,23 +13,26 @@ import { CROUCH_MIN_EYE_HEIGHT_MM } from "../camera/observation";
 import {
   TOP_DOWN_PAN_STEP_MM,
   TOP_DOWN_ZOOM_STEP_MM,
+  VIEW_LOOK_STEP_DEG,
   VIEW_YAW_STEP_DEG,
   addressEyePosition,
+  adjustObserveDistance,
   applyTrainingCamera,
   clampViewEyeHeight,
   currentEyePosition,
   currentLookTarget,
   cueToObjectDirection,
   defaultTrainingView,
-  defaultLookPoint,
   enterTopDownView,
   evaluateAddress,
-  leaveAddressToFree,
+  isShotLineApproach,
   lookToward,
   orbitViewYaw,
   panTopDownView,
+  releaseAddressToApproach,
   snapToAddress,
   topDownPanFromDrag,
+  turnObserveLook,
   zoomTopDownView,
   type TrainingViewState,
 } from "../camera/training-view";
@@ -186,7 +189,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。操作基线会显示可见目标点，结果单独入库。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。操作基线会显示可见目标点，结果单独入库。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -383,7 +386,7 @@ export function startTrainingApp(): void {
   }
 
   function bindPointer(target: HTMLElement): void {
-    let dragging: "walk" | "pan" | "cue" | "object" | null = null;
+    let dragging: "walk" | "look" | "pan" | "cue" | "object" | null = null;
     let activePointerId: number | null = null;
     let lastX = 0;
     let lastY = 0;
@@ -448,8 +451,13 @@ export function startTrainingApp(): void {
           activePointerId = null;
           return;
         }
-        dragging = view.mode === "review" && view.reviewTopDown ? "pan" : "walk";
-        if (dragging === "walk") {
+        if (view.mode === "review" && view.reviewTopDown) {
+          dragging = "pan";
+        } else if (isShotLineApproach(view) && answering()) {
+          dragging = "look";
+          beginCustomLook();
+        } else {
+          dragging = "walk";
           resumeWalkLook();
         }
       }
@@ -491,6 +499,11 @@ export function startTrainingApp(): void {
         render();
         return;
       }
+      if (dragging === "look") {
+        view = turnObserveLook(view, dx * 0.18);
+        render();
+        return;
+      }
       if (dragging === "walk") {
         view = {
           ...view,
@@ -513,50 +526,54 @@ export function startTrainingApp(): void {
           render();
           return;
         }
-        if (
-          phase !== "reveal" &&
-          phase !== "blind-summary" &&
-          view.mode === "address"
-        ) {
-          view = leaveAddressToFree(runtime, view, layout);
-        }
         const reviewing = phase === "reveal" || phase === "blind-summary";
-        view = {
-          ...view,
-          mode: reviewing ? "review" : "free",
-          reviewTopDown: false,
-          reviewEye: null,
-          stanceDistanceMm: Math.min(
-            900,
-            Math.max(
-              reviewing ? 0 : 200,
-              view.stanceDistanceMm + event.deltaY * 0.35,
-            ),
-          ),
-        };
+        view = adjustObserveDistance(
+          runtime,
+          view,
+          layout,
+          event.deltaY * 0.35,
+          reviewing,
+        );
         render();
       },
       { passive: false },
     );
   }
 
+  function beginCustomLook(): void {
+    if (view.mode === "address") {
+      view = releaseAddressToApproach(runtime, view, layout);
+    }
+    if (view.lookCustomized) {
+      return;
+    }
+    const eye = currentEyePosition(runtime, view, layout);
+    const look = lookToward(eye, currentLookTarget(runtime, view, layout));
+    view = {
+      ...view,
+      lookHeadingDeg: look.headingDeg,
+      lookPitchDeg: look.pitchDeg,
+      lookCustomized: true,
+    };
+  }
+
   function resumeWalkLook(): void {
     if (
       phase !== "reveal" &&
       phase !== "blind-summary" &&
-      view.mode === "address"
+      isShotLineApproach(view)
     ) {
-      view = leaveAddressToFree(runtime, view, layout);
+      view = releaseAddressToApproach(runtime, view, layout);
+      render();
+      return;
     }
-    const eye = currentEyePosition(runtime, view, layout);
     view = {
       ...view,
       mode: phase === "reveal" || phase === "blind-summary" ? "review" : "free",
       reviewTopDown: false,
       reviewEye: null,
-      lookHeadingDeg: view.lookCustomized
-        ? lookToward(eye, defaultLookPoint(runtime, layout)).headingDeg
-        : view.lookHeadingDeg,
+      lookCustomized: false,
+      approachT: 0,
     };
     render();
   }
@@ -573,7 +590,10 @@ export function startTrainingApp(): void {
     view = {
       ...view,
       eyeHeightMm: clampViewEyeHeight(runtime, eyeHeightMm),
-      lookCustomized: view.mode === "address" ? view.lookCustomized : false,
+      lookCustomized:
+        view.mode === "address" || view.approachT > 0
+          ? view.lookCustomized
+          : false,
     };
     if (view.mode === "address") {
       view = snapToAddress(runtime, view, layout);
@@ -641,10 +661,17 @@ export function startTrainingApp(): void {
     }
     if (key === "a" || key === "ArrowLeft" || key === "d" || key === "ArrowRight") {
       event.preventDefault();
-      const delta = (key === "a" || key === "ArrowLeft" ? -1 : 1) * VIEW_YAW_STEP_DEG * stepScale;
-      if (view.mode === "address") {
-        view = leaveAddressToFree(runtime, view, layout);
+      const turnLeft = key === "a" || key === "ArrowLeft";
+      if (answering() && isShotLineApproach(view)) {
+        beginCustomLook();
+        view = turnObserveLook(
+          view,
+          (turnLeft ? -1 : 1) * VIEW_LOOK_STEP_DEG * stepScale,
+        );
+        render();
+        return true;
       }
+      const delta = (turnLeft ? -1 : 1) * VIEW_YAW_STEP_DEG * stepScale;
       if (phase === "reveal" || phase === "blind-summary") {
         view = { ...view, mode: "review", reviewEye: null };
       }
@@ -697,7 +724,7 @@ export function startTrainingApp(): void {
     }
     currentSeenBefore = hasSeenLayout(layoutSeenKey(layout.pocketId, layout.cue, layout.object));
     currentDrawSeed = layout.seed ?? null;
-    beginObserve("自由观察后回到入位，再放置估计点。");
+    beginObserve("自由观察后回到击球线附近，即可放置估计点。");
   }
 
   function startBlindTest(): void {
@@ -1332,7 +1359,7 @@ export function startTrainingApp(): void {
         ? `已放置估计点，可用 WASD 或方向键微调后确认。${pocket}`
         : `已入位，请放置估计点。${pocket}`;
     }
-    return `${statusNote || "自由观察。未入位时不能放置，请先回到入位。"}${pocket}`;
+    return `${statusNote || "自由观察。回到击球线附近后即可放置估计点。"}${pocket}`;
   }
 
   function selectPocket(pocketId: PocketId): void {

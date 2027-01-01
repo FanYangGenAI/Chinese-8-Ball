@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import { CROUCH_MIN_EYE_HEIGHT_MM } from "../src/camera/observation";
 import {
   ADDRESS_BEHIND_CUE_MM,
-  ADDRESS_HEADING_TOLERANCE_DEG,
   ADDRESS_LATERAL_TOLERANCE_MM,
   addressEyePosition,
+  adjustObserveDistance,
+  canApproachShotLine,
   clampViewEyeHeight,
   currentEyePosition,
   currentLookTarget,
@@ -19,6 +20,7 @@ import {
   isOutsideOuterFrame,
   lookToward,
   panTopDownView,
+  releaseAddressToApproach,
   snapToAddress,
   topDownPanFromDrag,
   zoomTopDownView,
@@ -107,19 +109,16 @@ describe("training observation and address", () => {
       defaultTrainingView(runtime),
       DEFAULT_LAYOUT,
     );
-    const headingFail = evaluateAddress(
+    const lookAway = evaluateAddress(
       runtime,
       {
         ...snapped,
-        lookHeadingDeg:
-          snapped.lookHeadingDeg + ADDRESS_HEADING_TOLERANCE_DEG + 0.2,
+        lookHeadingDeg: snapped.lookHeadingDeg + 90,
       },
       DEFAULT_LAYOUT,
     );
-    expect(headingFail.addressed).toBe(false);
-    expect(headingFail.headingErrorDeg).toBeGreaterThan(
-      ADDRESS_HEADING_TOLERANCE_DEG,
-    );
+    expect(lookAway.addressed).toBe(false);
+    expect(lookAway.lookOnCorridor).toBe(false);
 
     const sideView = evaluateAddress(
       runtime,
@@ -127,6 +126,70 @@ describe("training observation and address", () => {
       DEFAULT_LAYOUT,
     );
     expect(sideView.addressed).toBe(false);
+  });
+
+  it("keeps free observation continuous while orbiting past table corners", () => {
+    const runtime = resolveRuntimeConfig({});
+    let previous = currentEyePosition(
+      runtime,
+      { ...defaultTrainingView(runtime), yawDeg: 0 },
+      DEFAULT_LAYOUT,
+    );
+    let maxStepMm = 0;
+    for (let yawDeg = 0.5; yawDeg <= 360; yawDeg += 0.5) {
+      const eye = currentEyePosition(
+        runtime,
+        { ...defaultTrainingView(runtime), yawDeg },
+        DEFAULT_LAYOUT,
+      );
+      expect(isOutsideOuterFrame(eye, runtime.table)).toBe(true);
+      maxStepMm = Math.max(
+        maxStepMm,
+        Math.hypot(eye.x - previous.x, eye.y - previous.y),
+      );
+      previous = eye;
+    }
+    expect(maxStepMm).toBeLessThan(40);
+  });
+
+  it("opens placement after walking back near the shot line without snapping", () => {
+    const runtime = resolveRuntimeConfig({});
+    const address = addressEyePosition(
+      DEFAULT_LAYOUT,
+      runtime.player.eyeHeightMm,
+    );
+    let view = {
+      ...defaultTrainingView(runtime),
+      yawDeg: (Math.atan2(address.y, address.x) * 180) / Math.PI,
+      stanceDistanceMm: 400,
+    };
+    expect(canApproachShotLine(runtime, view, DEFAULT_LAYOUT)).toBe(true);
+    expect(evaluateAddress(runtime, view, DEFAULT_LAYOUT).addressed).toBe(false);
+
+    for (let step = 0; step < 24; step += 1) {
+      view = adjustObserveDistance(runtime, view, DEFAULT_LAYOUT, -40, false);
+    }
+    expect(view.mode).toBe("free");
+    expect(view.approachT).toBeGreaterThan(0.6);
+    const check = evaluateAddress(runtime, view, DEFAULT_LAYOUT);
+    expect(check.addressed).toBe(true);
+    expect(check.behindMm).toBeGreaterThanOrEqual(500);
+    expect(check.behindMm).toBeLessThanOrEqual(1000);
+
+    const released = releaseAddressToApproach(
+      runtime,
+      snapToAddress(runtime, view, DEFAULT_LAYOUT),
+      DEFAULT_LAYOUT,
+    );
+    const before = currentEyePosition(runtime, released, DEFAULT_LAYOUT);
+    const after = currentEyePosition(
+      runtime,
+      adjustObserveDistance(runtime, released, DEFAULT_LAYOUT, 40, false),
+      DEFAULT_LAYOUT,
+    );
+    expect(
+      Math.hypot(after.x - before.x, after.y - before.y),
+    ).toBeLessThan(80);
   });
 
   it("accepts a manually placed eye inside the lateral and behind-cue window", () => {

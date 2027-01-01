@@ -12,6 +12,7 @@ export const ADDRESS_HEADING_TOLERANCE_DEG = 4;
 export const ADDRESS_BEHIND_MIN_MM = 500;
 export const ADDRESS_BEHIND_MAX_MM = 1000;
 export const ADDRESS_LOOK_CORRIDOR_MM = 180;
+export const ADDRESS_LOOK_OBJECT_MM = 160;
 export const OUTER_FRAME_MARGIN_MM = 40;
 export const DEFAULT_TOP_DOWN_HEIGHT_MM = 2200;
 export const MIN_TOP_DOWN_HEIGHT_MM = 700;
@@ -20,6 +21,12 @@ export const TOP_DOWN_PAN_LIMIT_MM = 900;
 export const TOP_DOWN_PAN_STEP_MM = 80;
 export const TOP_DOWN_ZOOM_STEP_MM = 140;
 export const VIEW_YAW_STEP_DEG = 4;
+export const VIEW_LOOK_STEP_DEG = 3;
+export const FREE_STANCE_MIN_MM = 200;
+export const FREE_STANCE_MAX_MM = 900;
+export const APPROACH_RANGE_MM = 800;
+export const APPROACH_CONE_DEG = 32;
+export const APPROACH_MIN_BEHIND_MM = 200;
 
 export type Vec3 = { x: number; y: number; z: number };
 
@@ -41,6 +48,7 @@ export type TrainingViewState = {
   reviewEye: Vec3 | null;
   topDownCenter: Vec2;
   topDownHeightMm: number;
+  approachT: number;
 };
 
 export type AddressCheck = {
@@ -75,6 +83,7 @@ export function defaultTrainingView(runtime: RuntimeConfig): TrainingViewState {
     reviewEye: null,
     topDownCenter: { x: 0, y: 0 },
     topDownHeightMm: DEFAULT_TOP_DOWN_HEIGHT_MM,
+    approachT: 0,
   };
 }
 
@@ -178,9 +187,17 @@ export function currentEyePosition(
     const stand = standPointOnRail(runtime, yaw, view.stanceDistanceMm);
     return { x: stand.x, y: stand.y, z: view.eyeHeightMm };
   }
-  const eye = freeEyePosition(runtime, view);
-  const clamped = clampOutsideOuterFrame(eye, runtime.table);
-  return { x: clamped.x, y: clamped.y, z: view.eyeHeightMm };
+  const outer = freeEyePosition(runtime, view);
+  const approachT = clamp(view.approachT, 0, 1);
+  if (approachT <= 0) {
+    return { x: outer.x, y: outer.y, z: view.eyeHeightMm };
+  }
+  const target = addressEyePosition(layout, view.eyeHeightMm);
+  return {
+    x: outer.x + (target.x - outer.x) * approachT,
+    y: outer.y + (target.y - outer.y) * approachT,
+    z: view.eyeHeightMm,
+  };
 }
 
 export function currentLookTarget(
@@ -280,18 +297,22 @@ export function evaluateAddressPose(
     ? distanceToSegmentMm(lookHit, layout.cue, layout.object) <=
       ADDRESS_LOOK_CORRIDOR_MM
     : false;
+  const lookOnObject = lookHit
+    ? Math.hypot(lookHit.x - layout.object.x, lookHit.y - layout.object.y) <=
+      ADDRESS_LOOK_OBJECT_MM
+    : false;
+  const lookOnTargetArea = lookOnCorridor || lookOnObject;
   const addressed =
     lateralMm <= ADDRESS_LATERAL_TOLERANCE_MM &&
-    headingErrorDeg <= ADDRESS_HEADING_TOLERANCE_DEG &&
     behindMm >= ADDRESS_BEHIND_MIN_MM &&
     behindMm <= ADDRESS_BEHIND_MAX_MM &&
-    lookOnCorridor;
+    lookOnTargetArea;
   return {
     addressed,
     lateralMm,
     headingErrorDeg,
     behindMm,
-    lookOnCorridor,
+    lookOnCorridor: lookOnTargetArea,
   };
 }
 
@@ -313,6 +334,7 @@ export function snapToAddress(
     lookCustomized: true,
     reviewTopDown: false,
     reviewEye: null,
+    approachT: 1,
   };
 }
 
@@ -330,7 +352,173 @@ export function leaveAddressToFree(
     stanceDistanceMm: nearestStanceDistanceMm(runtime, clamped),
     lookCustomized: true,
     reviewTopDown: false,
+    approachT: 0,
   };
+}
+
+export function releaseAddressToApproach(
+  runtime: RuntimeConfig,
+  view: TrainingViewState,
+  layout: TrainingLayoutPose,
+): TrainingViewState {
+  if (view.mode !== "address" && view.approachT <= 0) {
+    return view;
+  }
+  const eye = currentEyePosition(runtime, view, layout);
+  const look = currentLookTarget(runtime, view, layout);
+  const heading = lookToward(eye, look);
+  const yawDeg =
+    Math.hypot(eye.x, eye.y) > 1
+      ? (Math.atan2(eye.y, eye.x) * 180) / Math.PI
+      : view.yawDeg;
+  return {
+    ...view,
+    mode: "free",
+    yawDeg,
+    stanceDistanceMm: Math.max(
+      FREE_STANCE_MIN_MM,
+      nearestStanceDistanceMm(runtime, eye),
+    ),
+    lookHeadingDeg: heading.headingDeg,
+    lookPitchDeg: heading.pitchDeg,
+    lookCustomized: true,
+    reviewTopDown: false,
+    reviewEye: null,
+    approachT: Math.max(view.approachT, view.mode === "address" ? 1 : 0),
+  };
+}
+
+export function canApproachShotLine(
+  runtime: RuntimeConfig,
+  view: TrainingViewState,
+  layout: TrainingLayoutPose,
+): boolean {
+  const direction = cueToObjectDirection(layout);
+  if (!direction) {
+    return false;
+  }
+  const outer = freeEyePosition(runtime, {
+    yawDeg: view.yawDeg,
+    stanceDistanceMm: view.stanceDistanceMm,
+    eyeHeightMm: view.eyeHeightMm,
+  });
+  const fromCue = {
+    x: outer.x - layout.cue.x,
+    y: outer.y - layout.cue.y,
+  };
+  const behindMm = -(fromCue.x * direction.x + fromCue.y * direction.y);
+  if (behindMm < APPROACH_MIN_BEHIND_MM) {
+    return false;
+  }
+  const mag = Math.hypot(fromCue.x, fromCue.y) || 1;
+  const cosine = Math.min(
+    1,
+    Math.max(
+      -1,
+      (fromCue.x / mag) * -direction.x + (fromCue.y / mag) * -direction.y,
+    ),
+  );
+  return (Math.acos(cosine) * 180) / Math.PI <= APPROACH_CONE_DEG;
+}
+
+export function adjustObserveDistance(
+  runtime: RuntimeConfig,
+  view: TrainingViewState,
+  layout: TrainingLayoutPose,
+  deltaMm: number,
+  reviewing: boolean,
+): TrainingViewState {
+  let next = view.mode === "address" ? releaseAddressToApproach(runtime, view, layout) : view;
+  if (reviewing) {
+    return {
+      ...next,
+      mode: "review",
+      reviewTopDown: false,
+      reviewEye: null,
+      approachT: 0,
+      stanceDistanceMm: clamp(next.stanceDistanceMm + deltaMm, 0, FREE_STANCE_MAX_MM),
+    };
+  }
+
+  if (deltaMm < 0) {
+    const closerMm = -deltaMm;
+    if (next.approachT > 0 || canApproachShotLine(runtime, next, layout)) {
+      return {
+        ...next,
+        mode: "free",
+        reviewTopDown: false,
+        reviewEye: null,
+        stanceDistanceMm: next.stanceDistanceMm,
+        approachT: clamp(next.approachT + closerMm / APPROACH_RANGE_MM, 0, 1),
+      };
+    }
+    return {
+      ...next,
+      mode: "free",
+      reviewTopDown: false,
+      reviewEye: null,
+      approachT: 0,
+      stanceDistanceMm: clamp(
+        next.stanceDistanceMm + deltaMm,
+        FREE_STANCE_MIN_MM,
+        FREE_STANCE_MAX_MM,
+      ),
+    };
+  }
+
+  if (next.approachT > 0) {
+    const remaining = next.approachT - deltaMm / APPROACH_RANGE_MM;
+    if (remaining > 0) {
+      return {
+        ...next,
+        mode: "free",
+        reviewTopDown: false,
+        reviewEye: null,
+        approachT: remaining,
+      };
+    }
+    return {
+      ...next,
+      mode: "free",
+      reviewTopDown: false,
+      reviewEye: null,
+      approachT: 0,
+      lookCustomized: false,
+      stanceDistanceMm: clamp(
+        next.stanceDistanceMm + deltaMm * (1 - next.approachT),
+        FREE_STANCE_MIN_MM,
+        FREE_STANCE_MAX_MM,
+      ),
+    };
+  }
+
+  return {
+    ...next,
+    mode: "free",
+    reviewTopDown: false,
+    reviewEye: null,
+    approachT: 0,
+    stanceDistanceMm: clamp(
+      next.stanceDistanceMm + deltaMm,
+      FREE_STANCE_MIN_MM,
+      FREE_STANCE_MAX_MM,
+    ),
+  };
+}
+
+export function turnObserveLook(
+  view: TrainingViewState,
+  deltaDeg: number,
+): TrainingViewState {
+  return {
+    ...view,
+    lookHeadingDeg: view.lookHeadingDeg + deltaDeg,
+    lookCustomized: true,
+  };
+}
+
+export function isShotLineApproach(view: TrainingViewState): boolean {
+  return view.mode === "address" || view.approachT > 0;
 }
 
 export function enterTopDownView(view: TrainingViewState): TrainingViewState {
@@ -499,28 +687,88 @@ function standPointOnRail(
 ): Vec2 {
   const dirX = Math.cos(yaw);
   const dirY = Math.sin(yaw);
-  const tx =
-    Math.abs(dirX) < 1e-6
-      ? Number.POSITIVE_INFINITY
-      : runtime.table.outerLengthMm / 2 / Math.abs(dirX);
-  const ty =
-    Math.abs(dirY) < 1e-6
-      ? Number.POSITIVE_INFINITY
-      : runtime.table.outerWidthMm / 2 / Math.abs(dirY);
   const halfLength = runtime.table.outerLengthMm / 2;
   const halfWidth = runtime.table.outerWidthMm / 2;
-  if (tx <= ty) {
-    const signX = dirX >= 0 ? 1 : -1;
-    return {
-      x: signX * (halfLength + distanceMm),
-      y: dirY * tx,
-    };
-  }
-  const signY = dirY >= 0 ? 1 : -1;
-  return {
-    x: dirX * ty,
-    y: signY * (halfWidth + distanceMm),
+  const radius = Math.max(0, distanceMm);
+  let bestT = Number.POSITIVE_INFINITY;
+
+  const consider = (t: number): void => {
+    if (t > 1e-6 && t < bestT) {
+      bestT = t;
+    }
   };
+
+  if (Math.abs(dirX) > 1e-9) {
+    const rightT = (halfLength + radius) / dirX;
+    if (rightT > 0 && Math.abs(dirY * rightT) <= halfWidth + 1e-6) {
+      consider(rightT);
+    }
+    const leftT = -(halfLength + radius) / dirX;
+    if (leftT > 0 && Math.abs(dirY * leftT) <= halfWidth + 1e-6) {
+      consider(leftT);
+    }
+  }
+  if (Math.abs(dirY) > 1e-9) {
+    const topT = (halfWidth + radius) / dirY;
+    if (topT > 0 && Math.abs(dirX * topT) <= halfLength + 1e-6) {
+      consider(topT);
+    }
+    const bottomT = -(halfWidth + radius) / dirY;
+    if (bottomT > 0 && Math.abs(dirX * bottomT) <= halfLength + 1e-6) {
+      consider(bottomT);
+    }
+  }
+
+  if (radius > 1e-6) {
+    const corners: Array<[number, number, number, number]> = [
+      [halfLength, halfWidth, 1, 1],
+      [halfLength, -halfWidth, 1, -1],
+      [-halfLength, halfWidth, -1, 1],
+      [-halfLength, -halfWidth, -1, -1],
+    ];
+    for (const [cx, cy, sx, sy] of corners) {
+      const hitT = outerCornerHitT(dirX, dirY, cx, cy, radius);
+      if (hitT === null) {
+        continue;
+      }
+      const x = dirX * hitT;
+      const y = dirY * hitT;
+      if (x * sx >= halfLength - 1e-6 && y * sy >= halfWidth - 1e-6) {
+        consider(hitT);
+      }
+    }
+  }
+
+  if (!Number.isFinite(bestT)) {
+    const fallback = Math.hypot(halfLength, halfWidth) + radius;
+    return { x: dirX * fallback, y: dirY * fallback };
+  }
+  return { x: dirX * bestT, y: dirY * bestT };
+}
+
+function outerCornerHitT(
+  dirX: number,
+  dirY: number,
+  cx: number,
+  cy: number,
+  radius: number,
+): number | null {
+  const projected = dirX * cx + dirY * cy;
+  const constant = cx * cx + cy * cy - radius * radius;
+  const discriminant = projected * projected - constant;
+  if (discriminant < 0) {
+    return null;
+  }
+  const root = Math.sqrt(discriminant);
+  const farT = projected + root;
+  const nearT = projected - root;
+  if (farT > 1e-6) {
+    return farT;
+  }
+  if (nearT > 1e-6) {
+    return nearT;
+  }
+  return null;
 }
 
 function clamp(value: number, min: number, max: number): number {
