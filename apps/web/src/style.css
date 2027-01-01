@@ -142,6 +142,30 @@ label.slider strong {
   margin-bottom: 14px;
 }
 
+.actions {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.place-flag {
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #3a1d1d;
+  color: #f0b4a8;
+  font-weight: 600;
+}
+
+.place-flag.ready {
+  background: #1d3a28;
+  color: #b6efc4;
+}
+
+.panel a {
+  color: #9fd4b4;
+}
+
 @media (max-width: 860px) {
   .shell {
     grid-template-columns: 1fr;

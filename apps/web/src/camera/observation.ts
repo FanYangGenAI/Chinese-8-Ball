@@ -18,6 +18,19 @@ export type ViewState = {
   clothHeightMm: number;
 };
 
+/** Minimum crouch eye height used by training observation. */
+export const CROUCH_MIN_EYE_HEIGHT_MM = 980;
+
+export function clampTrainingEyeHeight(
+  eyeHeightMm: number,
+  standingMaxMm: number,
+): number {
+  return Math.min(
+    standingMaxMm,
+    Math.max(CROUCH_MIN_EYE_HEIGHT_MM, eyeHeightMm),
+  );
+}
+
 export function defaultNaturalYawDeg(): number {
   // Stand on the near long rail, offset from the table center so the default
   // view is not parked on a potting line or aim line.

@@ -1,0 +1,176 @@
+import { resolveRuntimeConfig } from "@chinese-8-ball/geometry";
+import { describe, expect, it } from "vitest";
+import { CROUCH_MIN_EYE_HEIGHT_MM } from "../src/camera/observation";
+import {
+  ADDRESS_BEHIND_CUE_MM,
+  ADDRESS_HEADING_TOLERANCE_DEG,
+  ADDRESS_LATERAL_TOLERANCE_MM,
+  addressEyePosition,
+  clampViewEyeHeight,
+  currentEyePosition,
+  currentLookTarget,
+  defaultTrainingView,
+  evaluateAddress,
+  evaluateAddressPose,
+  isOutsideOuterFrame,
+  lookToward,
+  snapToAddress,
+} from "../src/camera/training-view";
+import { DEFAULT_LAYOUT } from "../src/training-layout";
+
+describe("training observation and address", () => {
+  it("clamps eye height between crouch minimum and standing maximum", () => {
+    const runtime = resolveRuntimeConfig({});
+    expect(clampViewEyeHeight(runtime, 400)).toBe(CROUCH_MIN_EYE_HEIGHT_MM);
+    expect(clampViewEyeHeight(runtime, runtime.player.eyeHeightMm + 80)).toBe(
+      runtime.player.eyeHeightMm,
+    );
+    expect(clampViewEyeHeight(runtime, 1200)).toBe(1200);
+  });
+
+  it("keeps free observation eyes outside the outer frame", () => {
+    const runtime = resolveRuntimeConfig({});
+    const view = defaultTrainingView(runtime);
+    const eye = currentEyePosition(runtime, view, DEFAULT_LAYOUT);
+    expect(isOutsideOuterFrame(eye, runtime.table)).toBe(true);
+    expect(eye.z).toBe(runtime.player.eyeHeightMm);
+    expect(evaluateAddress(runtime, view, DEFAULT_LAYOUT).addressed).toBe(false);
+  });
+
+  it("lowers crouch eye height so the look pitch changes", () => {
+    const runtime = resolveRuntimeConfig({});
+    const standing = defaultTrainingView(runtime);
+    const crouch = {
+      ...standing,
+      eyeHeightMm: CROUCH_MIN_EYE_HEIGHT_MM,
+    };
+    const standingEye = currentEyePosition(runtime, standing, DEFAULT_LAYOUT);
+    const crouchEye = currentEyePosition(runtime, crouch, DEFAULT_LAYOUT);
+    const standingLook = lookToward(
+      standingEye,
+      currentLookTarget(runtime, standing, DEFAULT_LAYOUT),
+    );
+    const crouchLook = lookToward(
+      crouchEye,
+      currentLookTarget(runtime, crouch, DEFAULT_LAYOUT),
+    );
+    expect(crouchEye.z).toBe(CROUCH_MIN_EYE_HEIGHT_MM);
+    expect(crouchEye.z).toBeLessThan(standingEye.z);
+    expect(Math.abs(crouchLook.pitchDeg - standingLook.pitchDeg)).toBeGreaterThan(4);
+  });
+
+  it("snaps to the cue-to-object address 700 mm behind the cue ball", () => {
+    const runtime = resolveRuntimeConfig({});
+    const view = snapToAddress(
+      runtime,
+      defaultTrainingView(runtime),
+      DEFAULT_LAYOUT,
+    );
+    const eye = addressEyePosition(DEFAULT_LAYOUT, view.eyeHeightMm);
+    const actual = currentEyePosition(runtime, view, DEFAULT_LAYOUT);
+    expect(actual.x).toBeCloseTo(eye.x, 6);
+    expect(actual.y).toBeCloseTo(eye.y, 6);
+    expect(actual.z).toBe(view.eyeHeightMm);
+    const behind = Math.hypot(
+      actual.x - DEFAULT_LAYOUT.cue.x,
+      actual.y - DEFAULT_LAYOUT.cue.y,
+    );
+    expect(behind).toBeCloseTo(ADDRESS_BEHIND_CUE_MM, 6);
+    const check = evaluateAddress(runtime, view, DEFAULT_LAYOUT);
+    expect(check.addressed).toBe(true);
+    expect(check.lateralMm).toBeLessThan(1);
+    expect(check.headingErrorDeg).toBeLessThan(1);
+    expect(check.behindMm).toBeCloseTo(ADDRESS_BEHIND_CUE_MM, 5);
+
+    const crouched = snapToAddress(
+      runtime,
+      { ...view, eyeHeightMm: CROUCH_MIN_EYE_HEIGHT_MM },
+      DEFAULT_LAYOUT,
+    );
+    expect(currentEyePosition(runtime, crouched, DEFAULT_LAYOUT).z).toBe(
+      CROUCH_MIN_EYE_HEIGHT_MM,
+    );
+    expect(evaluateAddress(runtime, crouched, DEFAULT_LAYOUT).addressed).toBe(true);
+  });
+
+  it("rejects address checks just outside the published tolerances", () => {
+    const runtime = resolveRuntimeConfig({});
+    const snapped = snapToAddress(
+      runtime,
+      defaultTrainingView(runtime),
+      DEFAULT_LAYOUT,
+    );
+    const headingFail = evaluateAddress(
+      runtime,
+      {
+        ...snapped,
+        lookHeadingDeg:
+          snapped.lookHeadingDeg + ADDRESS_HEADING_TOLERANCE_DEG + 0.2,
+      },
+      DEFAULT_LAYOUT,
+    );
+    expect(headingFail.addressed).toBe(false);
+    expect(headingFail.headingErrorDeg).toBeGreaterThan(
+      ADDRESS_HEADING_TOLERANCE_DEG,
+    );
+
+    const sideView = evaluateAddress(
+      runtime,
+      defaultTrainingView(runtime),
+      DEFAULT_LAYOUT,
+    );
+    expect(sideView.addressed).toBe(false);
+  });
+
+  it("accepts a manually placed eye inside the lateral and behind-cue window", () => {
+    const runtime = resolveRuntimeConfig({});
+    const direction = {
+      x: DEFAULT_LAYOUT.object.x - DEFAULT_LAYOUT.cue.x,
+      y: DEFAULT_LAYOUT.object.y - DEFAULT_LAYOUT.cue.y,
+    };
+    const mag = Math.hypot(direction.x, direction.y);
+    const unit = { x: direction.x / mag, y: direction.y / mag };
+    const right = { x: unit.y, y: -unit.x };
+    const eye = {
+      x:
+        DEFAULT_LAYOUT.cue.x -
+        unit.x * 820 +
+        right.x * (ADDRESS_LATERAL_TOLERANCE_MM - 1),
+      y:
+        DEFAULT_LAYOUT.cue.y -
+        unit.y * 820 +
+        right.y * (ADDRESS_LATERAL_TOLERANCE_MM - 1),
+      z: runtime.player.eyeHeightMm,
+    };
+    const lookPoint = {
+      x: (DEFAULT_LAYOUT.cue.x + DEFAULT_LAYOUT.object.x) / 2,
+      y: (DEFAULT_LAYOUT.cue.y + DEFAULT_LAYOUT.object.y) / 2,
+      z: runtime.table.ballCenterFromFloorMm,
+    };
+    const look = lookToward(eye, lookPoint);
+    const target = {
+      x: eye.x + Math.cos((look.headingDeg * Math.PI) / 180) * 1200,
+      y: eye.y + Math.sin((look.headingDeg * Math.PI) / 180) * 1200,
+      z: lookPoint.z,
+    };
+    const check = evaluateAddressPose(
+      eye,
+      target,
+      DEFAULT_LAYOUT,
+      runtime.table.ballCenterFromFloorMm,
+    );
+    expect(check.lateralMm).toBeLessThanOrEqual(ADDRESS_LATERAL_TOLERANCE_MM);
+    expect(check.behindMm).toBeGreaterThanOrEqual(500);
+    expect(check.behindMm).toBeLessThanOrEqual(1000);
+    expect(check.addressed).toBe(true);
+
+    const tooFar = evaluateAddressPose(
+      { ...eye, x: eye.x + right.x * 4, y: eye.y + right.y * 4 },
+      target,
+      DEFAULT_LAYOUT,
+      runtime.table.ballCenterFromFloorMm,
+    );
+    expect(tooFar.lateralMm).toBeGreaterThan(ADDRESS_LATERAL_TOLERANCE_MM);
+    expect(tooFar.addressed).toBe(false);
+  });
+});
