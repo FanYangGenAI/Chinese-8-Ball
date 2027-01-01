@@ -10,7 +10,11 @@ import {
   naturalObservationLineDistances,
   type ViewState,
 } from "../src/camera/observation";
-import { DEFAULT_LAYOUT, PRESET_LAYOUTS } from "../src/training-layout";
+import {
+  DEFAULT_LAYOUT,
+  PRESET_LAYOUTS,
+  measuredCutSide,
+} from "../src/training-layout";
 
 function defaultView(runtime: ReturnType<typeof resolveRuntimeConfig>): ViewState {
   return {
@@ -38,6 +42,20 @@ function measuredCutAngle(
   return cutAngleDeg(layout.cue, shot.ghostCenter, shot.pottingDirection) ?? Number.NaN;
 }
 
+function measuredSide(
+  runtime: ReturnType<typeof resolveRuntimeConfig>,
+  layout: { cue: { x: number; y: number }; object: { x: number; y: number }; pocketId: typeof DEFAULT_LAYOUT.pocketId },
+) {
+  const pocketAim =
+    runtime.pockets.find((pocket) => pocket.id === layout.pocketId)?.aimPoint ??
+    layout.object;
+  const shot = shotGeometry(layout.object, pocketAim, runtime.table);
+  if (!shot) {
+    throw new Error("Missing shot geometry");
+  }
+  return measuredCutSide(layout.cue, shot.ghostCenter, shot.pottingDirection);
+}
+
 describe("default natural observation", () => {
   it("keeps the default eye well off the aim line and potting line", () => {
     const runtime = resolveRuntimeConfig({});
@@ -48,6 +66,18 @@ describe("default natural observation", () => {
     );
     expect(distances.aimLineMm).toBeGreaterThan(400);
     expect(distances.pottingLineMm).toBeGreaterThan(400);
+
+    const legality = checkLayoutLegality({
+      cueCenter: DEFAULT_LAYOUT.cue,
+      objectCenter: DEFAULT_LAYOUT.object,
+      pocketId: DEFAULT_LAYOUT.pocketId,
+      table: runtime.table,
+    });
+    expect(legality.legal, legality.issues.join(",")).toBe(true);
+    expect(measuredCutAngle(runtime, DEFAULT_LAYOUT)).toBeGreaterThan(5.1);
+    expect(measuredCutAngle(runtime, DEFAULT_LAYOUT)).toBeLessThan(6.3);
+    expect(measuredSide(runtime, DEFAULT_LAYOUT)).toBe("left");
+    expect(DEFAULT_LAYOUT.cutSide).toBe("left");
   });
 
   it("keeps every preset legal, on its named cut angle, and off the shot lines", () => {
@@ -68,6 +98,7 @@ describe("default natural observation", () => {
       const cut = measuredCutAngle(runtime, layout);
       expect(cut, `${layout.id} cut`).toBeGreaterThan(layout.expectedCutAngleDeg - 0.6);
       expect(cut, `${layout.id} cut`).toBeLessThan(layout.expectedCutAngleDeg + 0.6);
+      expect(measuredSide(runtime, layout), `${layout.id} side`).toBe(layout.cutSide);
       const distances = naturalObservationLineDistances(runtime, view, layout);
       expect(distances.aimLineMm, `${layout.id} aim`).toBeGreaterThan(400);
       expect(distances.pottingLineMm, `${layout.id} pot`).toBeGreaterThan(400);
@@ -83,5 +114,19 @@ describe("default natural observation", () => {
     expect(measuredCutAngle(runtime, half!)).toBeGreaterThan(28);
     expect(measuredCutAngle(runtime, half!)).toBeLessThan(32);
     expect(measuredCutAngle(runtime, thin!)).toBeGreaterThanOrEqual(55);
+
+    const frozenCues: Record<string, { x: number; y: number }> = {
+      straight: { x: 131.4583202774715, y: -97.293263307041 },
+      "small-angle": { x: 93.59260402054213, y: -227.2725602869796 },
+      "half-ball": { x: -85.6484564449147, y: 8.020613222830804 },
+      "thin-cut": { x: -157.44402462039926, y: 233.42720923801906 },
+      "side-pocket": { x: -575.2172416618967, y: -137.12881642926655 },
+      "object-near-rail": { x: 344.03932444386817, y: 309.88242093029186 },
+    };
+    for (const layout of PRESET_LAYOUTS) {
+      const frozen = frozenCues[layout.id];
+      expect(layout.cue.x, `${layout.id} cue.x`).toBeCloseTo(frozen.x, 6);
+      expect(layout.cue.y, `${layout.id} cue.y`).toBeCloseTo(frozen.y, 6);
+    }
   });
 });
