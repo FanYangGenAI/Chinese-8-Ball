@@ -8,7 +8,9 @@
     "./clip.schema.json": "./schemas/clip.schema.json",
     "./camera.schema.json": "./schemas/camera.schema.json",
     "./sync-marker.schema.json": "./schemas/sync-marker.schema.json",
-    "./shot.schema.json": "./schemas/shot.schema.json"
+    "./shot.schema.json": "./schemas/shot.schema.json",
+    "./training-session.schema.json": "./schemas/training-session.schema.json",
+    "./training-trial.schema.json": "./schemas/training-trial.schema.json"
   },
   "scripts": {
     "lint": "node -e \"console.log('schemas: json contracts only')\""

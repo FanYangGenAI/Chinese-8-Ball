@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chinese-8-ball.local/schemas/training-session.schema.json",
+  "title": "TrainingSession",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "mode",
+    "schemaVersion",
+    "geometryVersion",
+    "randomSeed",
+    "tableSnapshot",
+    "playerSnapshot",
+    "displaySnapshot",
+    "thresholdMm",
+    "trialCount",
+    "withinThresholdCount",
+    "accuracy5mm",
+    "accuracy10mm",
+    "accuracy15mm",
+    "trials"
+  ],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "mode": { "enum": ["practice", "blind_test"] },
+    "schemaVersion": { "type": "string", "minLength": 1 },
+    "geometryVersion": { "type": "string", "minLength": 1 },
+    "randomSeed": { "type": ["integer", "null"] },
+    "tableSnapshot": { "type": "object" },
+    "playerSnapshot": { "type": "object" },
+    "displaySnapshot": { "type": "object" },
+    "thresholdMm": { "type": "number", "exclusiveMinimum": 0 },
+    "trialCount": { "type": "integer", "minimum": 0 },
+    "withinThresholdCount": { "type": "integer", "minimum": 0 },
+    "accuracy5mm": { "type": "number", "minimum": 0, "maximum": 1 },
+    "accuracy10mm": { "type": "number", "minimum": 0, "maximum": 1 },
+    "accuracy15mm": { "type": "number", "minimum": 0, "maximum": 1 },
+    "trials": {
+      "type": "array",
+      "items": { "$ref": "training-trial.schema.json" }
+    }
+  }
+}

@@ -46,6 +46,11 @@ import {
   type DistanceBand,
 } from "./layout-meta";
 import {
+  blindSessionPayload,
+  postSession,
+  type PersistSession,
+} from "./persist";
+import {
   sceneVisibility,
   type MarkerStyle,
   type TrainingPhase,
@@ -89,6 +94,8 @@ export function startTrainingApp(): void {
   let blindIndex = 0;
   let blindSummary: ScoreSummary | null = null;
   let persistNote = "";
+  let blindSessionId: string | null = null;
+  let pendingBlindPayload: PersistSession | null = null;
 
   const tableScene = createTableScene(runtime);
   const overlays = createTrainingOverlays(runtime.table.ballRadiusMm);
@@ -119,6 +126,7 @@ export function startTrainingApp(): void {
           <button id="confirm" type="button">确认估计点</button>
           <button id="review-top" type="button">复位俯视</button>
           <button id="next-trial" type="button">下一题</button>
+          <button id="retry-persist" type="button">重试入库</button>
         </div>
         <label class="slider"><span>眼高</span><strong id="eye-value"></strong><input id="eye" type="range" min="${CROUCH_MIN_EYE_HEIGHT_MM}" max="${runtime.player.eyeHeightMm}" step="1" /></label>
         <label class="slider"><span>站距</span><strong id="stance-value"></strong><input id="stance" type="range" min="0" max="900" step="5" /></label>
@@ -243,6 +251,9 @@ export function startTrainingApp(): void {
         return;
       }
       resetToSetup();
+    });
+    document.querySelector("#retry-persist")?.addEventListener("click", () => {
+      void persistBlindSession();
     });
     document.querySelector("#review-top")?.addEventListener("click", () => {
       if (phase !== "reveal" && phase !== "blind-summary") {
@@ -470,6 +481,7 @@ export function startTrainingApp(): void {
       view = { ...view, mode: "review", reviewTopDown: false, reviewEye: eye };
       statusNote = "十次盲测已完成。成绩含鼠标和方向键操作误差。";
       render();
+      void persistBlindSession();
       return;
     }
     phase = "reveal";
@@ -504,6 +516,9 @@ export function startTrainingApp(): void {
     estimate = null;
     view = defaultTrainingView(runtime);
     statusNote = "十次盲测开始前会提示：中途刷新视为本场作废。";
+    persistNote = "";
+    blindSessionId = null;
+    pendingBlindPayload = null;
     render();
   }
 
@@ -662,6 +677,7 @@ export function startTrainingApp(): void {
     toggleDisabled("#snap-address", !answering());
     toggleDisabled("#review-top", !reviewing);
     toggleDisabled("#next-trial", sessionMode === "practice" ? phase !== "reveal" : phase !== "blind-summary" && phase !== "reveal");
+    toggleDisabled("#retry-persist", !(sessionMode === "blind" && pendingBlindPayload && persistNote.includes("失败")));
     toggleDisabled("#draw-near", sessionMode !== "practice" || phase !== "setup");
     toggleDisabled("#draw-mid", sessionMode !== "practice" || phase !== "setup");
     toggleDisabled("#draw-far", sessionMode !== "practice" || phase !== "setup");
@@ -859,5 +875,33 @@ export function startTrainingApp(): void {
 
   function bandLabel(band: "near" | "mid" | "far"): string {
     return band === "near" ? "近台" : band === "mid" ? "中台" : "远台";
+  }
+
+  async function persistBlindSession(): Promise<void> {
+    if (!blindSummary || blindRecords.length !== 10) {
+      return;
+    }
+    if (!blindSessionId) {
+      blindSessionId = crypto.randomUUID();
+    }
+    pendingBlindPayload = blindSessionPayload(
+      blindSessionId,
+      blindSeed,
+      runtime,
+      blindRecords,
+      blindSummary,
+      {
+        width: viewport?.clientWidth ?? 0,
+        height: viewport?.clientHeight ?? 0,
+      },
+    );
+    try {
+      await postSession(pendingBlindPayload);
+      persistNote = "盲测成绩已写入本机数据库。";
+      pendingBlindPayload = null;
+    } catch {
+      persistNote = "入库失败，当场分析结果仍保留，可重试。";
+    }
+    render();
   }
 }
