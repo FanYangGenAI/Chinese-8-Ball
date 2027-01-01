@@ -1,0 +1,170 @@
+import type { Vec2 } from "@chinese-8-ball/geometry";
+import * as THREE from "three";
+
+export type OverlayState = {
+  estimate: Vec2 | null;
+  trueGhost: Vec2 | null;
+  cue: Vec2;
+  object: Vec2;
+  pocketAim: Vec2;
+  showEstimateGhost: boolean;
+  showBlindMarker: boolean;
+  showTrueGhost: boolean;
+  showHelpers: boolean;
+};
+
+export type TrainingOverlays = {
+  group: THREE.Group;
+  update: (state: OverlayState, ballCenterZMm: number) => void;
+  dispose: () => void;
+};
+
+export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
+  const group = new THREE.Group();
+  group.name = "training-overlays";
+
+  const estimateGhost = new THREE.Mesh(
+    new THREE.SphereGeometry(ballRadiusMm, 32, 24),
+    new THREE.MeshPhysicalMaterial({
+      color: "#d7f3ff",
+      roughness: 0.25,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    }),
+  );
+  const trueGhost = new THREE.Mesh(
+    new THREE.SphereGeometry(ballRadiusMm, 32, 24),
+    new THREE.MeshPhysicalMaterial({
+      color: "#9dffb0",
+      roughness: 0.28,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    }),
+  );
+  const marker = new THREE.Group();
+  const markerMat = new THREE.LineBasicMaterial({ color: "#ffe08a" });
+  marker.add(
+    lineFromPoints(
+      [
+        [-10, 0, 0],
+        [10, 0, 0],
+      ],
+      markerMat,
+    ),
+    lineFromPoints(
+      [
+        [0, -10, 0],
+        [0, 10, 0],
+      ],
+      markerMat,
+    ),
+  );
+
+  const pottingLine = makeLine("#f0d48a");
+  const trueAimLine = makeLine("#9dffb0");
+  const estimateAimLine = makeLine("#8ec8ff");
+  const errorLine = makeLine("#ff8f8f");
+
+  group.add(
+    estimateGhost,
+    trueGhost,
+    marker,
+    pottingLine,
+    trueAimLine,
+    estimateAimLine,
+    errorLine,
+  );
+
+  return {
+    group,
+    update: (state, ballCenterZMm) => {
+      estimateGhost.visible = Boolean(state.estimate) && state.showEstimateGhost;
+      trueGhost.visible = Boolean(state.trueGhost) && state.showTrueGhost;
+      marker.visible = Boolean(state.estimate) && state.showBlindMarker;
+      if (state.estimate) {
+        estimateGhost.position.set(state.estimate.x, state.estimate.y, ballCenterZMm);
+        marker.position.set(state.estimate.x, state.estimate.y, ballCenterZMm + 2);
+      }
+      if (state.trueGhost) {
+        trueGhost.position.set(state.trueGhost.x, state.trueGhost.y, ballCenterZMm);
+      }
+
+      const helpers = state.showHelpers;
+      setLine(
+        pottingLine,
+        helpers,
+        state.object,
+        state.pocketAim,
+        ballCenterZMm + 1,
+      );
+      setLine(
+        trueAimLine,
+        helpers && Boolean(state.trueGhost),
+        state.cue,
+        state.trueGhost ?? state.cue,
+        ballCenterZMm + 1.4,
+      );
+      setLine(
+        estimateAimLine,
+        helpers && Boolean(state.estimate),
+        state.cue,
+        state.estimate ?? state.cue,
+        ballCenterZMm + 1.8,
+      );
+      setLine(
+        errorLine,
+        helpers && Boolean(state.estimate) && Boolean(state.trueGhost),
+        state.estimate ?? state.cue,
+        state.trueGhost ?? state.cue,
+        ballCenterZMm + 2.2,
+      );
+    },
+    dispose: () => {
+      group.traverse((node) => {
+        if (node instanceof THREE.Mesh || node instanceof THREE.Line) {
+          node.geometry.dispose();
+          const material = node.material;
+          if (Array.isArray(material)) {
+            material.forEach((item) => item.dispose());
+          } else {
+            material.dispose();
+          }
+        }
+      });
+    },
+  };
+}
+
+function makeLine(color: string): THREE.Line {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+  return new THREE.Line(geometry, new THREE.LineBasicMaterial({ color }));
+}
+
+function setLine(
+  line: THREE.Line,
+  visible: boolean,
+  start: Vec2,
+  end: Vec2,
+  z: number,
+): void {
+  line.visible = visible;
+  const positions = line.geometry.getAttribute("position") as THREE.BufferAttribute;
+  positions.setXYZ(0, start.x, start.y, z);
+  positions.setXYZ(1, end.x, end.y, z);
+  positions.needsUpdate = true;
+}
+
+function lineFromPoints(
+  points: Array<[number, number, number]>,
+  material: THREE.LineBasicMaterial,
+): THREE.Line {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(points.flat(), 3),
+  );
+  return new THREE.Line(geometry, material);
+}

@@ -31,6 +31,7 @@ export type TrainingViewState = {
   lookCustomized: boolean;
   fovDeg: number;
   reviewTopDown: boolean;
+  reviewEye: Vec3 | null;
 };
 
 export type AddressCheck = {
@@ -62,6 +63,7 @@ export function defaultTrainingView(runtime: RuntimeConfig): TrainingViewState {
     lookCustomized: false,
     fovDeg: runtime.display.fovDeg,
     reviewTopDown: false,
+    reviewEye: null,
   };
 }
 
@@ -153,12 +155,17 @@ export function currentEyePosition(
   if (view.mode === "review" && view.reviewTopDown) {
     return { x: 0, y: 0, z: runtime.table.clothFromFloorMm + 2200 };
   }
-  const eye = freeEyePosition(runtime, view);
-  if (view.mode === "free") {
-    const clamped = clampOutsideOuterFrame(eye, runtime.table);
-    return { x: clamped.x, y: clamped.y, z: view.eyeHeightMm };
+  if (view.mode === "review") {
+    if (view.reviewEye) {
+      return { ...view.reviewEye, z: view.eyeHeightMm };
+    }
+    const yaw = (view.yawDeg * Math.PI) / 180;
+    const stand = standPointOnRail(runtime, yaw, view.stanceDistanceMm);
+    return { x: stand.x, y: stand.y, z: view.eyeHeightMm };
   }
-  return eye;
+  const eye = freeEyePosition(runtime, view);
+  const clamped = clampOutsideOuterFrame(eye, runtime.table);
+  return { x: clamped.x, y: clamped.y, z: view.eyeHeightMm };
 }
 
 export function currentLookTarget(
@@ -286,6 +293,7 @@ export function snapToAddress(
     lookPitchDeg: look.pitchDeg,
     lookCustomized: true,
     reviewTopDown: false,
+    reviewEye: null,
   };
 }
 

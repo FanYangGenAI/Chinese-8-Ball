@@ -166,6 +166,31 @@ label.slider strong {
   color: #9fd4b4;
 }
 
+.pockets,
+.presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.errors {
+  margin: 0 0 14px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #18241d;
+  line-height: 1.45;
+  font-size: 0.9rem;
+}
+
+.errors:empty {
+  display: none;
+}
+
+.errors p {
+  margin: 0 0 4px;
+}
+
 @media (max-width: 860px) {
   .shell {
     grid-template-columns: 1fr;
