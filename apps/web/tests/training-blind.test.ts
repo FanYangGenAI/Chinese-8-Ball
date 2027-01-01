@@ -28,15 +28,15 @@ describe("ten-trial blind test", () => {
         addressEye: { x: 0, y: 0, z: 1582 },
       });
       records.push(record);
-      const visibility = sceneVisibility("blind-hold", true, "blind-marker");
-      expect(visibility.showTrueGhost).toBe(false);
-      expect(visibility.showHelpers).toBe(false);
-      expect(visibility.showErrors).toBe(false);
-      expect(visibility.showEstimateGhost).toBe(false);
-      expect(visibility.showBlindMarker).toBe(true);
-      const hud = `第 ${index + 1} / 10 题已确认，进入下一题。`;
+      const answering = sceneVisibility("observe", true, "blind-marker");
+      expect(answering.showTrueGhost).toBe(false);
+      expect(answering.showHelpers).toBe(false);
+      expect(answering.showErrors).toBe(false);
+      expect(answering.showEstimateGhost).toBe(false);
+      expect(answering.showBlindMarker).toBe(true);
+      const hud = `第 ${index + 1} / 10 题。全部完成前不显示答案。目标袋口：右上角袋。`;
       expect(containsAnswerLeak(hud)).toBe(false);
-      expect(hud).not.toMatch(/mm|达标|误差|假想球/);
+      expect(hud).not.toMatch(/正确假想球|位置误差|达标率|辅助线/);
     }
     expect(records).toHaveLength(9);
   });

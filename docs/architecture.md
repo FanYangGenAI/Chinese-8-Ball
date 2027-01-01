@@ -44,8 +44,8 @@ flowchart LR
 
 - 默认打开 http://127.0.0.1:5173/ 进入训练页。`?dev=1` 才进入袋口几何核对。
 - `apps/web` 通过 Vite 把 `/api` 代理到 `127.0.0.1:8000`。
-- `apps/api` 在启动时确保 `training_session` 与 `training_trial` 存在，并提供整场写入、UUID 回读和练习逐题追加。
-- PostgreSQL 只绑定 `127.0.0.1:5432`。连接信息来自本地 `.env`。
+- `apps/api` 在启动时迁移 `training_session` 与 `training_trial`，并提供整场写入、UUID 回读和练习逐题追加。
+- PostgreSQL 只绑定 `127.0.0.1:5432`。正式库用 `DATABASE_URL`，API 测试用独立的 `TEST_DATABASE_URL`。
 - `services/vision` 仍只暴露流水线阶段列表。
 
 ## 后续落点

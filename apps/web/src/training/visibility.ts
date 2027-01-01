@@ -2,7 +2,6 @@ export type TrainingPhase =
   | "setup"
   | "observe"
   | "reveal"
-  | "blind-hold"
   | "blind-summary";
 
 export type MarkerStyle = "none" | "practice-ghost" | "blind-marker";

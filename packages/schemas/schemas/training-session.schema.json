@@ -23,7 +23,7 @@
   ],
   "properties": {
     "id": { "type": "string", "minLength": 1 },
-    "mode": { "enum": ["practice", "blind_test"] },
+    "mode": { "enum": ["practice", "blind_test", "motor_baseline"] },
     "schemaVersion": { "type": "string", "minLength": 1 },
     "geometryVersion": { "type": "string", "minLength": 1 },
     "randomSeed": { "type": ["integer", "null"] },
@@ -32,10 +32,11 @@
     "displaySnapshot": { "type": "object" },
     "thresholdMm": { "type": "number", "exclusiveMinimum": 0 },
     "trialCount": { "type": "integer", "minimum": 0 },
-    "withinThresholdCount": { "type": "integer", "minimum": 0 },
-    "accuracy5mm": { "type": "number", "minimum": 0, "maximum": 1 },
-    "accuracy10mm": { "type": "number", "minimum": 0, "maximum": 1 },
-    "accuracy15mm": { "type": "number", "minimum": 0, "maximum": 1 },
+    "withinThresholdCount": { "type": ["integer", "null"], "minimum": 0 },
+    "accuracy5mm": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "accuracy10mm": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "accuracy15mm": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "source": { "enum": ["user", "automation", "legacy"] },
     "trials": {
       "type": "array",
       "items": { "$ref": "training-trial.schema.json" }

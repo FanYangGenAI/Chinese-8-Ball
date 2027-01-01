@@ -142,7 +142,7 @@ flowchart TD
 - 眼高不低于 `980 mm`，不高于当前站立眼高
 - 不提供俯视核对，也不提供基础观察按钮
 
-只写“不提供俯视”不够。允许靠近并且能改俯仰时，人可以移到球的正上方。因此作答前眼睛必须留在台外。台中央的母球通常只能靠“回到入位”按钮进入作答，这是可以接受的。
+只写“不提供俯视”不够。允许靠近并且能改俯仰时，人可以移到球的正上方。因此作答前眼睛必须留在台外。入位后，滚轮会退出入位；尚未落点时，A / D 也会退出。入位后左键拖动用于落点，落点后 A / D 用于微调，这时只有滚轮能退出。台中央的母球通常只能靠“回到入位”按钮进入作答，这是可以接受的。
 
 默认进入自由观察，不自动站到正确瞄准线上，也不把正确假想球放在视野中心。拖动台面绕走的现有交互保留，并补上远近和高度。
 
@@ -275,6 +275,8 @@ T0 的改法是同时翻转 `cueForCut` 的正负号和五个预设的标签。�
 
 练习可以使用半透明假想球。练习成绩不计入十次盲测达标率。练习记录入库，但放在盲测入库之后做；用 `mode` 区分，不和盲测成绩混写。
 
+练习先建场次再逐题追加，场次加题号唯一。练习场次的 `5 / 10 / 15 mm` 达标率和达标题数留空，不写 `0`。练习抽题使用页面打开时的随机种子并入库，不再每次从 `1` 开始。
+
 ### 10.2 十次盲测
 
 一次测试固定 10 题：
@@ -284,6 +286,8 @@ T0 的改法是同时翻转 `cueForCut` 的正负号和五个预设的标签。�
 - 切角大致为：`0–15°` 两题、`15–35°` 四题、`35–60°` 四题。
 - 左切和右切各半；直线球不计左右。
 - 记录 `random_seed` 和实际题序，保证同一场测试可复查。
+- 先排近中远、切角和左右配额，再抽题。
+- 每题外层重抽上限约 `5000` 次。内层一次抽不满时继续下一次外层尝试，不直接让整场失败。
 - 每题流程与练习相同：自由观察、入位、放置、确认。
 - 盲测落点只用小十字或小圆点，不显示等大假想球。
 - 确认后只进入下一题，不显示真值、辅助线、误差或达标率。
@@ -323,17 +327,18 @@ T0 的改法是同时翻转 `cueForCut` 的正负号和五个预设的标签。�
 
 - `id`：网页生成的场次 UUID
 - `created_at`
-- `mode`：`practice` 或 `blind_test`
-- `schema_version`
-- `geometry_version`
+- `mode`：`practice`、`blind_test` 或 `motor_baseline`
+- `schema_version`：当前写入 `1.1.0`，API 同时接受 `1.0.0`
+- `geometry_version`：当前写入 `0.2.0`
 - `random_seed`
+- `source`：`user` / `automation` / `legacy`
 - `table_snapshot`：台面、袋口瞄准点、球径
 - `player_snapshot`：眼高、站距
 - `display_snapshot`：FOV、观看距离、视口尺寸、设备像素比
 - `threshold_mm`：主阈值，默认 `10`
 - `trial_count`
-- `within_threshold_count`
-- `accuracy_5mm`、`accuracy_10mm`、`accuracy_15mm`
+- `within_threshold_count`：练习和操作基线留空
+- `accuracy_5mm`、`accuracy_10mm`、`accuracy_15mm`：练习和操作基线留空
 
 ### `training_trial`
 
@@ -363,6 +368,16 @@ T0 的改法是同时翻转 `cueForCut` 的正负号和五个预设的标签。�
 - `elapsed_ms`
 - `address_eye_height_mm`
 - `address_eye_x`、`address_eye_y`、`address_eye_z`
+- `started_at`、`confirmed_at`
+- `first_estimate_x`、`first_estimate_y`、`first_placed_at`
+- `nudge_count`、`placement_count`
+- `observe_ms`、`address_ms`
+- `min_eye_height_mm`、`crouch_ms`、`yaw_span_deg`、`address_count`
+- `confirm_look_heading_deg`、`confirm_look_pitch_deg`
+- `viewport_width`、`viewport_height`
+- `marker_style`、`seen_before`、`draw_seed`
+
+旧表不会因为 `CREATE TABLE IF NOT EXISTS` 自动加列，必须跑迁移。旧记录的新字段留空。
 
 入库时机：
 
@@ -370,7 +385,11 @@ T0 的改法是同时翻转 `cueForCut` 的正负号和五个预设的标签。�
 - 网页生成场次 UUID。API 按 UUID 幂等写入，提交超时后重试不得重复入库。
 - 中途刷新视为本场作废，不得把未完成测试显示成已揭晓成绩。
 - 写入失败时保留本页结果，并允许重试提交，不重新计算另一套误差。
-- 练习记录在盲测入库完成后再做，逐题追加。
+- 练习记录在盲测入库完成后再做，逐题追加。确认后立即进入待写队列，按题号顺序提交，成功一条删一条。
+- 相同场次和题号再次提交时，内容相同返回成功，内容不同返回 409。
+- 盲测进行中不能直接清场。第 10 题完成后先把成绩留在浏览器本地；入库成功前不能结束本场。刷新后若仍有未入库成绩，只允许重试，不重新计分。
+- API 测试使用独立数据库 `chinese8_test`，不得写入正式训练库。
+- 操作误差基线单独入库，不计入练习或盲测达标率。
 
 网页与 API 端口不同。实现时用 Vite 把 `/api` 代理到本机 API，不先做宽松 CORS。数据库端口只绑定 `127.0.0.1`。连接信息用本地环境变量，不把密码写进仓库。训练记录不进 Git。
 

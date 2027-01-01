@@ -38,6 +38,14 @@ export type BlindTrialRecord = BlindTrialPlan & {
   elapsedMs: number;
   addressEyeHeightMm: number;
   addressEye: { x: number; y: number; z: number };
+  telemetry?: import("./trial-telemetry").TrialTelemetrySnapshot;
+  confirmLookHeadingDeg?: number;
+  confirmLookPitchDeg?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
+  markerStyle?: string;
+  seenBefore?: boolean;
+  drawSeed?: number | null;
 };
 
 export type ScoreSummary = {
@@ -117,7 +125,7 @@ const SIDE_QUOTA: Array<"left" | "right"> = [
 export function drawBlindSet(
   runtime: RuntimeConfig,
   seed: number,
-  maxAttemptsPerTrial = 8000,
+  maxAttemptsPerTrial = 5000,
 ): BlindTrialPlan[] {
   const rng = mulberry32(seed);
   const bands = shuffle(BAND_QUOTA, rng);
@@ -129,12 +137,17 @@ export function drawBlindSet(
   for (let index = 0; index < 10; index += 1) {
     let drawn: BlindTrialPlan | null = null;
     for (let attempt = 0; attempt < maxAttemptsPerTrial; attempt += 1) {
-      const layout = drawBandLayout(
-        runtime,
-        bands[index],
-        seed * 1000 + index * 97 + attempt,
-        400,
-      );
+      let layout;
+      try {
+        layout = drawBandLayout(
+          runtime,
+          bands[index],
+          seed * 1000 + index * 97 + attempt,
+          400,
+        );
+      } catch {
+        continue;
+      }
       const truth = layoutTruth(runtime, layout, bands[index]);
       if (!truth) {
         continue;
@@ -181,6 +194,14 @@ export function scoreBlindTrial(
     elapsedMs: number;
     addressEyeHeightMm: number;
     addressEye: { x: number; y: number; z: number };
+    telemetry?: BlindTrialRecord["telemetry"];
+    confirmLookHeadingDeg?: number;
+    confirmLookPitchDeg?: number;
+    viewportWidth?: number;
+    viewportHeight?: number;
+    markerStyle?: string;
+    seenBefore?: boolean;
+    drawSeed?: number | null;
   },
 ): BlindTrialRecord {
   const errors = aimErrors({

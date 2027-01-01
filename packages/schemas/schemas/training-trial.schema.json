@@ -77,6 +77,26 @@
     "addressEyeHeightMm": { "type": "number" },
     "addressEyeX": { "type": "number" },
     "addressEyeY": { "type": "number" },
-    "addressEyeZ": { "type": "number" }
+    "addressEyeZ": { "type": "number" },
+    "startedAt": { "type": ["string", "null"] },
+    "confirmedAt": { "type": ["string", "null"] },
+    "firstEstimateX": { "type": ["number", "null"] },
+    "firstEstimateY": { "type": ["number", "null"] },
+    "firstPlacedAt": { "type": ["string", "null"] },
+    "nudgeCount": { "type": ["integer", "null"], "minimum": 0 },
+    "placementCount": { "type": ["integer", "null"], "minimum": 0 },
+    "observeMs": { "type": ["integer", "null"], "minimum": 0 },
+    "addressMs": { "type": ["integer", "null"], "minimum": 0 },
+    "minEyeHeightMm": { "type": ["number", "null"] },
+    "crouchMs": { "type": ["integer", "null"], "minimum": 0 },
+    "yawSpanDeg": { "type": ["number", "null"], "minimum": 0 },
+    "addressCount": { "type": ["integer", "null"], "minimum": 0 },
+    "confirmLookHeadingDeg": { "type": ["number", "null"] },
+    "confirmLookPitchDeg": { "type": ["number", "null"] },
+    "viewportWidth": { "type": ["integer", "null"], "minimum": 0 },
+    "viewportHeight": { "type": ["integer", "null"], "minimum": 0 },
+    "markerStyle": { "type": ["string", "null"] },
+    "seenBefore": { "type": ["boolean", "null"] },
+    "drawSeed": { "type": ["integer", "null"] }
   }
 }

@@ -62,14 +62,27 @@ import {
   type DistanceBand,
 } from "./layout-meta";
 import {
+  hasSeenLayout,
+  layoutSeenKey,
+  loadPendingBlind,
+  markLayoutSeen,
+  savePendingBlind,
+  clearPendingBlind,
+  trainingSource,
+} from "./local-store";
+import {
   blindSessionPayload,
+  motorBaselineSessionPayload,
   postPracticeTrial,
   postSession,
   practiceSessionPayload,
   practiceTrialPayload,
   type PersistSession,
   type PersistTrial,
+  type TrialPersistExtras,
 } from "./persist";
+import { dequeuePracticeTrial, enqueuePracticeTrial } from "./practice-queue";
+import { TrialTelemetry } from "./trial-telemetry";
 import {
   sceneVisibility,
   type MarkerStyle,
@@ -82,9 +95,10 @@ type ActiveLayout = {
   object: Vec2;
   pocketId: PocketId;
   distanceBand: DistanceBand;
+  seed?: number;
 };
 
-type SessionMode = "practice" | "blind";
+type SessionMode = "practice" | "blind" | "motor";
 
 export function startTrainingApp(): void {
   const app = document.querySelector<HTMLDivElement>("#app");
@@ -105,22 +119,32 @@ export function startTrainingApp(): void {
   let sessionMode: SessionMode = "practice";
   let estimate: Vec2 | null = null;
   let confirmEyeHeightMm: number | null = null;
-  let drawSeed = 1;
+  const practiceSeed = Date.now() % 1_000_000_000;
+  const recordSource = trainingSource();
+  let drawSeed = practiceSeed;
   let statusNote = "先布置白球、目标球和目标袋口，确认合法后再开始作答。";
   let trialStartedAt = 0;
+  let trialTelemetry: TrialTelemetry | null = null;
+  let currentDrawSeed: number | null = null;
+  let currentSeenBefore = false;
   let blindSeed = 2027;
   let blindPlans: BlindTrialPlan[] = [];
   let blindRecords: BlindTrialRecord[] = [];
   let blindIndex = 0;
   let blindSummary: ScoreSummary | null = null;
   let persistNote = "";
+  let persistFailed = false;
   let blindSessionId: string | null = null;
   let pendingBlindPayload: PersistSession | null = null;
   let practiceSessionId: string | null = null;
   let practiceSessionCreated = false;
   let practiceTrialIndex = 0;
-  let pendingPracticeTrial: PersistTrial | null = null;
+  let practiceQueue: PersistTrial[] = [];
+  let practiceFlushing = false;
   let lastConfirmEye: { x: number; y: number; z: number } | null = null;
+  let motorRecords: PersistTrial[] = [];
+  let motorIndex = 0;
+  let motorSessionId: string | null = null;
 
   const tableScene = createTableScene(runtime);
   const overlays = createTrainingOverlays(runtime.table.ballRadiusMm);
@@ -136,6 +160,7 @@ export function startTrainingApp(): void {
         <div class="actions">
           <button id="mode-practice" type="button" class="active">练习模式</button>
           <button id="mode-blind" type="button">十次盲测</button>
+          <button id="mode-motor" type="button">操作基线</button>
         </div>
         <div class="actions" id="setup-actions">
           <button id="draw-near" type="button">近台抽题</button>
@@ -149,6 +174,7 @@ export function startTrainingApp(): void {
         <div class="actions">
           <button id="start-trial" type="button">开始作答</button>
           <button id="start-blind" type="button">开始十次盲测</button>
+          <button id="start-motor" type="button">开始操作基线</button>
           <button id="snap-address" type="button">回到入位</button>
           <button id="confirm" type="button">确认估计点</button>
           <button id="review-top" type="button">复位俯视</button>
@@ -160,7 +186,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。操作基线会显示可见目标点，结果单独入库。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -193,15 +219,19 @@ export function startTrainingApp(): void {
   bindPointer(renderer.domElement);
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("beforeunload", (event) => {
-    if (blindInProgress()) {
+    if (blindInProgress() || pendingBlindPayload) {
       event.preventDefault();
       event.returnValue = "";
     }
   });
   resize();
   window.addEventListener("resize", resize);
+  restorePendingBlind();
 
   function markerStyle(): MarkerStyle {
+    if (sessionMode === "motor") {
+      return "practice-ghost";
+    }
     return sessionMode === "blind" && phase !== "reveal" && phase !== "blind-summary"
       ? "blind-marker"
       : "practice-ghost";
@@ -220,6 +250,47 @@ export function startTrainingApp(): void {
     return phase === "observe";
   }
 
+  function motorInProgress(): boolean {
+    return sessionMode === "motor" && motorRecords.length < 10 && phase === "observe";
+  }
+
+  function blindResultsLocked(): boolean {
+    return Boolean(pendingBlindPayload);
+  }
+
+  function tickTelemetry(): void {
+    if (!answering() || !trialTelemetry) {
+      return;
+    }
+    trialTelemetry.tick(
+      Date.now(),
+      evaluateAddress(runtime, view, layout).addressed,
+      view.eyeHeightMm,
+      runtime.player.eyeHeightMm,
+      view.yawDeg,
+    );
+  }
+
+  function currentPersistExtras(): TrialPersistExtras {
+    const now = Date.now();
+    tickTelemetry();
+    const telemetry =
+      trialTelemetry?.snapshot(now) ??
+      new TrialTelemetry(trialStartedAt || now, view.eyeHeightMm, view.yawDeg).snapshot(now);
+    const eye = currentEyePosition(runtime, view, layout);
+    const look = lookToward(eye, currentLookTarget(runtime, view, layout));
+    return {
+      telemetry,
+      confirmLookHeadingDeg: look.headingDeg,
+      confirmLookPitchDeg: look.pitchDeg,
+      viewportWidth: viewport?.clientWidth ?? 0,
+      viewportHeight: viewport?.clientHeight ?? 0,
+      markerStyle: markerStyle(),
+      seenBefore: currentSeenBefore,
+      drawSeed: currentDrawSeed,
+    };
+  }
+
   function bindControls(): void {
     const eye = input("#eye");
     eye.value = String(view.eyeHeightMm);
@@ -229,18 +300,31 @@ export function startTrainingApp(): void {
     });
 
     document.querySelector("#mode-practice")?.addEventListener("click", () => {
-      if (blindInProgress()) {
+      if (blindInProgress() || motorInProgress()) {
         return;
       }
       sessionMode = "practice";
       resetToSetup();
     });
     document.querySelector("#mode-blind")?.addEventListener("click", () => {
+      if (blindInProgress() || motorInProgress()) {
+        return;
+      }
+      if (blindResultsLocked() && !window.confirm("盲测成绩尚未入库。放弃本机未写入成绩并离开？")) {
+        return;
+      }
       sessionMode = "blind";
       resetBlindIdle();
     });
+    document.querySelector("#mode-motor")?.addEventListener("click", () => {
+      if (blindInProgress() || motorInProgress()) {
+        return;
+      }
+      resetMotorIdle();
+    });
     document.querySelector("#start-trial")?.addEventListener("click", startTrial);
     document.querySelector("#start-blind")?.addEventListener("click", startBlindTest);
+    document.querySelector("#start-motor")?.addEventListener("click", startMotorBaseline);
     document.querySelector("#snap-address")?.addEventListener("click", () => {
       if (answering()) {
         view = snapToAddress(runtime, view, layout);
@@ -254,17 +338,37 @@ export function startTrainingApp(): void {
     document.querySelector("#confirm")?.addEventListener("click", confirmEstimate);
     document.querySelector("#next-trial")?.addEventListener("click", () => {
       if (sessionMode === "blind") {
+        if (phase === "reveal") {
+          phase = "blind-summary";
+          statusNote = "十次盲测已完成。成绩含鼠标和方向键操作误差。";
+          render();
+          return;
+        }
+        if (blindResultsLocked()) {
+          persistNote = "盲测成绩尚未入库，请先重试入库。";
+          persistFailed = true;
+          render();
+          return;
+        }
         resetBlindIdle();
+        return;
+      }
+      if (sessionMode === "motor") {
+        resetMotorIdle();
         return;
       }
       resetToSetup();
     });
     document.querySelector("#retry-persist")?.addEventListener("click", () => {
-      if (sessionMode === "blind") {
+      if (sessionMode === "blind" || pendingBlindPayload) {
         void persistBlindSession();
         return;
       }
-      void persistPracticeTrial();
+      if (sessionMode === "motor") {
+        void persistMotorBaseline();
+        return;
+      }
+      void flushPracticeQueue();
     });
     document.querySelector("#review-top")?.addEventListener("click", () => {
       if (phase !== "reveal" && phase !== "blind-summary") {
@@ -334,6 +438,7 @@ export function startTrainingApp(): void {
         ) {
           if (hit) {
             estimate = hit;
+            trialTelemetry?.recordPlacement(hit, Date.now());
             render();
           }
           activePointerId = null;
@@ -489,6 +594,7 @@ export function startTrainingApp(): void {
       }
       event.preventDefault();
       estimate = nudgeEstimate(estimate, event.key, direction, nudgeStepMm(event.shiftKey));
+      trialTelemetry?.recordNudge();
       render();
       return;
     }
@@ -589,10 +695,18 @@ export function startTrainingApp(): void {
       render();
       return;
     }
+    currentSeenBefore = hasSeenLayout(layoutSeenKey(layout.pocketId, layout.cue, layout.object));
+    currentDrawSeed = layout.seed ?? null;
     beginObserve("自由观察后回到入位，再放置估计点。");
   }
 
   function startBlindTest(): void {
+    if (blindResultsLocked()) {
+      persistNote = "盲测成绩尚未入库，请先重试入库。";
+      persistFailed = true;
+      render();
+      return;
+    }
     const accepted = window.confirm(
       "开始十次盲测后，中途刷新视为本场作废，未完成成绩不会揭晓。是否开始？",
     );
@@ -620,6 +734,8 @@ export function startTrainingApp(): void {
   function loadBlindTrial(index: number): void {
     const plan = blindPlans[index];
     layout = { ...plan.layout, cue: { ...plan.layout.cue }, object: { ...plan.layout.object } };
+    currentDrawSeed = blindSeed;
+    currentSeenBefore = hasSeenLayout(layoutSeenKey(layout.pocketId, layout.cue, layout.object));
     beginObserve(`第 ${index + 1} / 10 题。全部完成前不显示答案。`);
   }
 
@@ -629,6 +745,7 @@ export function startTrainingApp(): void {
     confirmEyeHeightMm = null;
     trialStartedAt = Date.now();
     view = defaultTrainingView(runtime);
+    trialTelemetry = new TrialTelemetry(trialStartedAt, view.eyeHeightMm, view.yawDeg);
     statusNote = note;
     render();
   }
@@ -643,13 +760,23 @@ export function startTrainingApp(): void {
     const eye = currentEyePosition(runtime, view, layout);
     lastConfirmEye = eye;
     confirmEyeHeightMm = eye.z;
+    const extras = currentPersistExtras();
+    markLayoutSeen(layoutSeenKey(layout.pocketId, layout.cue, layout.object));
     if (sessionMode === "blind") {
       const plan = blindPlans[blindIndex];
       blindRecords.push(
         scoreBlindTrial(runtime, plan, estimate, {
-          elapsedMs: Date.now() - trialStartedAt,
+          elapsedMs: extras.telemetry.elapsedMs,
           addressEyeHeightMm: eye.z,
           addressEye: eye,
+          telemetry: extras.telemetry,
+          confirmLookHeadingDeg: extras.confirmLookHeadingDeg,
+          confirmLookPitchDeg: extras.confirmLookPitchDeg,
+          viewportWidth: extras.viewportWidth,
+          viewportHeight: extras.viewportHeight,
+          markerStyle: extras.markerStyle,
+          seenBefore: extras.seenBefore,
+          drawSeed: extras.drawSeed,
         }),
       );
       if (blindRecords.length < 10) {
@@ -666,6 +793,10 @@ export function startTrainingApp(): void {
       void persistBlindSession();
       return;
     }
+    if (sessionMode === "motor") {
+      confirmMotorTrial(eye, extras);
+      return;
+    }
     phase = "reveal";
     view = {
       ...view,
@@ -675,7 +806,7 @@ export function startTrainingApp(): void {
     };
     statusNote = "已确认。现在可以对照估计点与正确假想球。";
     render();
-    void persistPracticeTrial();
+    enqueueConfirmedPracticeTrial(eye, extras);
   }
 
   function resetToSetup(): void {
@@ -685,7 +816,10 @@ export function startTrainingApp(): void {
     confirmEyeHeightMm = null;
     view = defaultTrainingView(runtime);
     statusNote = "先布置白球、目标球和目标袋口，确认合法后再开始作答。";
-    persistNote = "";
+    if (practiceQueue.length === 0) {
+      persistNote = "";
+      persistFailed = false;
+    }
     renderPockets();
     render();
   }
@@ -700,9 +834,119 @@ export function startTrainingApp(): void {
     view = defaultTrainingView(runtime);
     statusNote = "十次盲测开始前会提示：中途刷新视为本场作废。";
     persistNote = "";
+    persistFailed = false;
     blindSessionId = null;
     pendingBlindPayload = null;
+    clearPendingBlind();
     render();
+  }
+
+  function resetMotorIdle(): void {
+    sessionMode = "motor";
+    phase = "setup";
+    motorRecords = [];
+    motorIndex = 0;
+    motorSessionId = null;
+    estimate = null;
+    layout = {
+      id: DEFAULT_LAYOUT.id,
+      cue: { ...DEFAULT_LAYOUT.cue },
+      object: { ...DEFAULT_LAYOUT.object },
+      pocketId: DEFAULT_LAYOUT.pocketId,
+      distanceBand: "preset",
+    };
+    view = defaultTrainingView(runtime);
+    statusNote = "操作基线会显示可见目标点。用与正式作答相同的方式放置并微调 10 次。";
+    persistNote = "";
+    persistFailed = false;
+    render();
+  }
+
+  function startMotorBaseline(): void {
+    if (sessionMode !== "motor" || phase !== "setup") {
+      return;
+    }
+    motorRecords = [];
+    motorIndex = 0;
+    motorSessionId = crypto.randomUUID();
+    currentSeenBefore = false;
+    currentDrawSeed = null;
+    loadMotorTrial(0);
+  }
+
+  function loadMotorTrial(index: number): void {
+    motorIndex = index;
+    layout = {
+      id: DEFAULT_LAYOUT.id,
+      cue: { ...DEFAULT_LAYOUT.cue },
+      object: { ...DEFAULT_LAYOUT.object },
+      pocketId: DEFAULT_LAYOUT.pocketId,
+      distanceBand: "preset",
+    };
+    beginObserve(`操作基线第 ${index + 1} / 10 次。目标点可见，请按正式作答方式放置。`);
+  }
+
+  function confirmMotorTrial(
+    eye: { x: number; y: number; z: number },
+    extras: TrialPersistExtras,
+  ): void {
+    if (!estimate || !motorSessionId) {
+      return;
+    }
+    const truth = layoutTruth(runtime, layout, layout.distanceBand);
+    if (!truth) {
+      return;
+    }
+    const errors = aimErrors({
+      estimate,
+      objectCenter: layout.object,
+      pocketAim: truth.pocketAim,
+      cueCenter: layout.cue,
+      table: runtime.table,
+    });
+    if (!errors) {
+      return;
+    }
+    motorRecords = enqueuePracticeTrial(
+      motorRecords,
+      practiceTrialPayload({
+        sessionId: motorSessionId,
+        trialIndex: motorIndex,
+        layoutId: layout.id,
+        distanceBand: layout.distanceBand,
+        pocketId: layout.pocketId,
+        cue: layout.cue,
+        object: layout.object,
+        estimate,
+        truth,
+        errors: {
+          positionErrorMm: errors.positionErrorMm,
+          radialErrorMm: errors.radialErrorMm,
+          tangentialErrorMm: errors.tangentialErrorMm,
+          directionErrorDeg: errors.directionErrorDeg,
+          aimDirectionErrorDeg: errors.aimDirectionErrorDeg,
+          thicknessKind: errors.thickness.kind,
+          thicknessDelta:
+            errors.thickness.kind === "hit" || errors.thickness.kind === "graze"
+              ? errors.thickness.thicknessDelta
+              : null,
+        },
+        elapsedMs: extras.telemetry.elapsedMs,
+        addressEye: eye,
+        extras,
+      }),
+    );
+    if (motorRecords.length < 10) {
+      loadMotorTrial(motorIndex + 1);
+      return;
+    }
+    phase = "reveal";
+    view = { ...view, mode: "review", reviewTopDown: false, reviewEye: eye };
+    const meanError =
+      motorRecords.reduce((sum, trial) => sum + trial.positionErrorMm, 0) / motorRecords.length;
+    statusNote = `操作基线完成。10 次平均位置误差 ${meanError.toFixed(2)} mm，不计入练习或盲测达标率。`;
+    render();
+    void persistMotorBaseline();
   }
 
   function reviewBlindTrial(index: number): void {
@@ -736,7 +980,8 @@ export function startTrainingApp(): void {
     try {
       const drawn = drawBandLayout(runtime, band, drawSeed);
       drawSeed += 1;
-      layout = drawn;
+      layout = { ...drawn, seed: drawn.seed };
+      currentDrawSeed = drawn.seed;
       resetToSetup();
       statusNote = `已抽取${bandLabel(band)}题。`;
       render();
@@ -794,6 +1039,7 @@ export function startTrainingApp(): void {
           pocketId: preset.pocketId,
           distanceBand: "preset",
         };
+        currentDrawSeed = null;
         resetToSetup();
         renderPockets();
       });
@@ -812,6 +1058,7 @@ export function startTrainingApp(): void {
     tableScene.setGhostVisible(false);
     const truth = layoutTruth(runtime, layout, layout.distanceBand);
     const visibility = sceneVisibility(phase, Boolean(estimate), markerStyle());
+    const showMotorTarget = sessionMode === "motor" && phase === "observe";
     const pocketShot =
       visibility.showHelpers && estimate
         ? estimatePocketResult({
@@ -836,7 +1083,7 @@ export function startTrainingApp(): void {
         estimateHitPoint: pocketShot?.hitPoint ?? null,
         showEstimateGhost: visibility.showEstimateGhost,
         showBlindMarker: visibility.showBlindMarker,
-        showTrueGhost: visibility.showTrueGhost,
+        showTrueGhost: visibility.showTrueGhost || showMotorTarget,
         showHelpers: visibility.showHelpers,
         showTargetPocket: true,
       },
@@ -844,6 +1091,7 @@ export function startTrainingApp(): void {
     );
     applyTrainingCamera(camera, runtime, view, layout);
     renderer.render(tableScene.scene, camera);
+    tickTelemetry();
     updateHud();
   }
 
@@ -869,19 +1117,41 @@ export function startTrainingApp(): void {
     setText("#status", statusText(address.addressed, legality.legal, legality.issues));
     toggleDisabled("#confirm", !(canPlace && estimate));
     toggleDisabled("#start-trial", sessionMode !== "practice" || phase !== "setup" || !legality.legal);
-    toggleDisabled("#start-blind", !(sessionMode === "blind" && phase === "setup"));
+    toggleDisabled("#start-blind", !(sessionMode === "blind" && phase === "setup" && !blindResultsLocked()));
+    toggleDisabled("#start-motor", !(sessionMode === "motor" && phase === "setup"));
+    toggleDisabled("#mode-blind", blindInProgress() || motorInProgress());
+    toggleDisabled("#mode-practice", blindInProgress() || motorInProgress());
+    toggleDisabled("#mode-motor", blindInProgress() || motorInProgress());
     toggleDisabled(
       "#snap-address",
       !(answering() || phase === "reveal" || phase === "blind-summary"),
     );
     toggleDisabled("#review-top", !reviewing);
-    toggleDisabled("#next-trial", sessionMode === "practice" ? phase !== "reveal" : phase !== "blind-summary" && phase !== "reveal");
+    const nextButton = document.querySelector<HTMLButtonElement>("#next-trial");
+    if (nextButton) {
+      if (sessionMode === "blind" && phase === "reveal") {
+        nextButton.textContent = "返回汇总";
+      } else if (sessionMode === "blind" && phase === "blind-summary") {
+        nextButton.textContent = "结束本场";
+      } else if (sessionMode === "motor" && phase === "reveal") {
+        nextButton.textContent = "结束基线";
+      } else {
+        nextButton.textContent = "下一题";
+      }
+    }
+    toggleDisabled(
+      "#next-trial",
+      sessionMode === "practice"
+        ? phase !== "reveal"
+        : sessionMode === "motor"
+          ? phase !== "reveal"
+          : phase !== "blind-summary" && phase !== "reveal",
+    );
     toggleDisabled(
       "#retry-persist",
       !(
-        persistNote.includes("失败") &&
-        ((sessionMode === "blind" && pendingBlindPayload) ||
-          (sessionMode === "practice" && pendingPracticeTrial))
+        persistFailed &&
+        (pendingBlindPayload !== null || practiceQueue.length > 0 || sessionMode === "motor")
       ),
     );
     toggleDisabled("#draw-near", sessionMode !== "practice" || phase !== "setup");
@@ -889,6 +1159,10 @@ export function startTrainingApp(): void {
     toggleDisabled("#draw-far", sessionMode !== "practice" || phase !== "setup");
     document.querySelector("#mode-practice")?.classList.toggle("active", sessionMode === "practice");
     document.querySelector("#mode-blind")?.classList.toggle("active", sessionMode === "blind");
+    document.querySelector("#mode-motor")?.classList.toggle("active", sessionMode === "motor");
+    setHidden("#start-trial", sessionMode !== "practice");
+    setHidden("#start-blind", sessionMode !== "blind");
+    setHidden("#start-motor", sessionMode !== "motor");
     const setupVisible = sessionMode === "practice";
     const canEditLayout = setupVisible && phase === "setup";
     setHidden("#setup-actions", !setupVisible);
@@ -928,6 +1202,9 @@ export function startTrainingApp(): void {
             `ghost: (${truth.ghost.x.toFixed(1)}, ${truth.ghost.y.toFixed(1)})`,
           );
         }
+      }
+      if (practiceQueue.length > 0) {
+        lines.push(`练习待写入：${practiceQueue.length} 题`);
       }
       if (persistNote) {
         lines.push(persistNote);
@@ -1038,7 +1315,7 @@ export function startTrainingApp(): void {
     issues: ReturnType<typeof layoutLegality>["issues"],
   ): string {
     if (phase === "setup") {
-      if (sessionMode === "blind") {
+      if (sessionMode === "blind" || sessionMode === "motor") {
         return statusNote;
       }
       const pocket = `当前目标袋口：${pocketLabel(layout.pocketId)}。`;
@@ -1119,38 +1396,107 @@ export function startTrainingApp(): void {
   }
 
   async function persistBlindSession(): Promise<void> {
-    if (!blindSummary || blindRecords.length !== 10) {
-      return;
+    if (!pendingBlindPayload) {
+      if (!blindSummary || blindRecords.length !== 10) {
+        return;
+      }
+      if (!blindSessionId) {
+        blindSessionId = crypto.randomUUID();
+      }
+      pendingBlindPayload = blindSessionPayload(
+        blindSessionId,
+        blindSeed,
+        runtime,
+        blindRecords,
+        blindSummary,
+        {
+          width: viewport?.clientWidth ?? 0,
+          height: viewport?.clientHeight ?? 0,
+        },
+        recordSource,
+      );
+      savePendingBlind(pendingBlindPayload);
     }
-    if (!blindSessionId) {
-      blindSessionId = crypto.randomUUID();
-    }
-    pendingBlindPayload = blindSessionPayload(
-      blindSessionId,
-      blindSeed,
-      runtime,
-      blindRecords,
-      blindSummary,
-      {
-        width: viewport?.clientWidth ?? 0,
-        height: viewport?.clientHeight ?? 0,
-      },
-    );
     try {
       await postSession(pendingBlindPayload);
       persistNote = "盲测成绩已写入本机数据库。";
+      persistFailed = false;
       pendingBlindPayload = null;
+      clearPendingBlind();
     } catch {
+      persistFailed = true;
       persistNote = "入库失败，当场分析结果仍保留，可重试。";
     }
     render();
   }
 
-  async function persistPracticeTrial(): Promise<void> {
-    if (sessionMode !== "practice" || phase !== "reveal" || !estimate) {
+  function restorePendingBlind(): void {
+    const pending = loadPendingBlind();
+    if (!pending || pending.mode !== "blind_test" || pending.trials.length !== 10) {
       return;
     }
-    const eye = lastConfirmEye ?? currentEyePosition(runtime, view, layout);
+    pendingBlindPayload = pending;
+    blindSessionId = pending.id;
+    blindSeed = pending.randomSeed ?? blindSeed;
+    sessionMode = "blind";
+    phase = "blind-summary";
+    persistFailed = true;
+    persistNote = "发现未入库的盲测成绩，请重试入库。不会重新计分。";
+    statusNote = "已恢复未写入的盲测成绩。入库成功前不能结束本场。";
+    blindRecords = pending.trials.map((trial, index) => {
+      const restoredLayout = {
+        id: trial.layoutId,
+        cue: { x: trial.cueX, y: trial.cueY },
+        object: { x: trial.objectX, y: trial.objectY },
+        pocketId: trial.pocketId,
+        distanceBand: trial.distanceBand,
+      };
+      const truth = layoutTruth(runtime, restoredLayout, trial.distanceBand);
+      return {
+        index,
+        layout: restoredLayout,
+        truth: truth ?? {
+          pocketAim: restoredLayout.object,
+          ghost: { x: trial.ghostX, y: trial.ghostY },
+          pottingDirection: { x: 1, y: 0 },
+          cutAngleDeg: trial.cutAngleDeg,
+          cutSide: trial.cutSide,
+          cueObjectDistanceMm: trial.cueObjectDistanceMm,
+          objectPocketDistanceMm: trial.objectPocketDistanceMm,
+          distanceBand: trial.distanceBand,
+        },
+        estimate: { x: trial.estimateX, y: trial.estimateY },
+        positionErrorMm: trial.positionErrorMm,
+        radialErrorMm: trial.radialErrorMm,
+        tangentialErrorMm: trial.tangentialErrorMm,
+        directionErrorDeg: trial.directionErrorDeg,
+        aimDirectionErrorDeg: trial.aimDirectionErrorDeg,
+        thicknessKind: trial.thicknessKind,
+        thicknessDelta: trial.thicknessDelta,
+        within5: trial.positionErrorMm <= 5,
+        within10: trial.withinThreshold,
+        within15: trial.positionErrorMm <= 15,
+        elapsedMs: trial.elapsedMs,
+        addressEyeHeightMm: trial.addressEyeHeightMm,
+        addressEye: {
+          x: trial.addressEyeX,
+          y: trial.addressEyeY,
+          z: trial.addressEyeZ,
+        },
+      };
+    });
+    blindSummary = summarizeBlindTest(blindRecords);
+    estimate = blindRecords[9]?.estimate ?? null;
+    render();
+  }
+
+  function enqueueConfirmedPracticeTrial(
+    eye: { x: number; y: number; z: number },
+    extras: TrialPersistExtras,
+  ): void {
+    if (!estimate) {
+      return;
+    }
     const truth = layoutTruth(runtime, layout, layout.distanceBand);
     if (!truth) {
       return;
@@ -1165,52 +1511,103 @@ export function startTrainingApp(): void {
     if (!errors) {
       return;
     }
+    if (!practiceSessionId) {
+      practiceSessionId = crypto.randomUUID();
+    }
+    practiceQueue = enqueuePracticeTrial(
+      practiceQueue,
+      practiceTrialPayload({
+        sessionId: practiceSessionId,
+        trialIndex: practiceTrialIndex,
+        layoutId: layout.id,
+        distanceBand: layout.distanceBand,
+        pocketId: layout.pocketId,
+        cue: layout.cue,
+        object: layout.object,
+        estimate,
+        truth,
+        errors: {
+          positionErrorMm: errors.positionErrorMm,
+          radialErrorMm: errors.radialErrorMm,
+          tangentialErrorMm: errors.tangentialErrorMm,
+          directionErrorDeg: errors.directionErrorDeg,
+          aimDirectionErrorDeg: errors.aimDirectionErrorDeg,
+          thicknessKind: errors.thickness.kind,
+          thicknessDelta:
+            errors.thickness.kind === "hit" || errors.thickness.kind === "graze"
+              ? errors.thickness.thicknessDelta
+              : null,
+        },
+        elapsedMs: extras.telemetry.elapsedMs,
+        addressEye: eye,
+        extras,
+      }),
+    );
+    practiceTrialIndex += 1;
+    void flushPracticeQueue();
+  }
+
+  async function flushPracticeQueue(): Promise<void> {
+    if (practiceFlushing || practiceQueue.length === 0) {
+      return;
+    }
+    practiceFlushing = true;
     try {
       if (!practiceSessionId) {
         practiceSessionId = crypto.randomUUID();
       }
-      if (!pendingPracticeTrial) {
-        pendingPracticeTrial = practiceTrialPayload({
-          sessionId: practiceSessionId,
-          trialIndex: practiceTrialIndex,
-          layoutId: layout.id,
-          distanceBand: layout.distanceBand,
-          pocketId: layout.pocketId,
-          cue: layout.cue,
-          object: layout.object,
-          estimate,
-          truth,
-          errors: {
-            positionErrorMm: errors.positionErrorMm,
-            radialErrorMm: errors.radialErrorMm,
-            tangentialErrorMm: errors.tangentialErrorMm,
-            directionErrorDeg: errors.directionErrorDeg,
-            aimDirectionErrorDeg: errors.aimDirectionErrorDeg,
-            thicknessKind: errors.thickness.kind,
-            thicknessDelta:
-              errors.thickness.kind === "hit" || errors.thickness.kind === "graze"
-                ? errors.thickness.thicknessDelta
-                : null,
-          },
-          elapsedMs: Date.now() - trialStartedAt,
-          addressEye: eye,
-        });
-      }
       if (!practiceSessionCreated) {
         await postSession(
-          practiceSessionPayload(practiceSessionId, runtime, {
-            width: viewport?.clientWidth ?? 0,
-            height: viewport?.clientHeight ?? 0,
-          }),
+          practiceSessionPayload(
+            practiceSessionId,
+            runtime,
+            {
+              width: viewport?.clientWidth ?? 0,
+              height: viewport?.clientHeight ?? 0,
+            },
+            recordSource,
+            practiceSeed,
+          ),
         );
         practiceSessionCreated = true;
       }
-      await postPracticeTrial(practiceSessionId, pendingPracticeTrial);
-      practiceTrialIndex += 1;
-      pendingPracticeTrial = null;
+      while (practiceQueue.length > 0) {
+        await postPracticeTrial(practiceSessionId, practiceQueue[0]);
+        practiceQueue = dequeuePracticeTrial(practiceQueue);
+      }
+      persistFailed = false;
       persistNote = "练习记录已追加，不计入盲测达标率。";
     } catch {
+      persistFailed = true;
       persistNote = "练习入库失败，当场分析结果仍保留，可重试。";
+    } finally {
+      practiceFlushing = false;
+      render();
+    }
+  }
+
+  async function persistMotorBaseline(): Promise<void> {
+    if (!motorSessionId || motorRecords.length !== 10) {
+      return;
+    }
+    try {
+      await postSession(
+        motorBaselineSessionPayload(
+          motorSessionId,
+          runtime,
+          motorRecords,
+          {
+            width: viewport?.clientWidth ?? 0,
+            height: viewport?.clientHeight ?? 0,
+          },
+          recordSource,
+        ),
+      );
+      persistFailed = false;
+      persistNote = "操作基线已写入本机数据库，不计入练习或盲测达标率。";
+    } catch {
+      persistFailed = true;
+      persistNote = "操作基线入库失败，当场结果仍保留，可重试。";
     }
     render();
   }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -14,6 +15,58 @@ app = FastAPI(
     title="Chinese 8-Ball API",
     version="0.1.0",
     description="Local training-record API. Geometry stays in the browser.",
+)
+
+TRIAL_COMPARE_FIELDS = (
+    "trialIndex",
+    "layoutId",
+    "distanceBand",
+    "pocketId",
+    "cutSide",
+    "cueX",
+    "cueY",
+    "objectX",
+    "objectY",
+    "ghostX",
+    "ghostY",
+    "estimateX",
+    "estimateY",
+    "cueObjectDistanceMm",
+    "objectPocketDistanceMm",
+    "cutAngleDeg",
+    "positionErrorMm",
+    "radialErrorMm",
+    "tangentialErrorMm",
+    "directionErrorDeg",
+    "aimDirectionErrorDeg",
+    "thicknessKind",
+    "thicknessDelta",
+    "withinThreshold",
+    "elapsedMs",
+    "addressEyeHeightMm",
+    "addressEyeX",
+    "addressEyeY",
+    "addressEyeZ",
+    "startedAt",
+    "confirmedAt",
+    "firstEstimateX",
+    "firstEstimateY",
+    "firstPlacedAt",
+    "nudgeCount",
+    "placementCount",
+    "observeMs",
+    "addressMs",
+    "minEyeHeightMm",
+    "crouchMs",
+    "yawSpanDeg",
+    "addressCount",
+    "confirmLookHeadingDeg",
+    "confirmLookPitchDeg",
+    "viewportWidth",
+    "viewportHeight",
+    "markerStyle",
+    "seenBefore",
+    "drawSeed",
 )
 
 
@@ -81,10 +134,21 @@ def append_training_trial(session_id: UUID, trial: TrainingTrialIn) -> dict[str,
                 detail="only practice sessions accept appended trials",
             )
         existing = connection.execute(
-            "SELECT id FROM training_trial WHERE id = %s OR (session_id = %s AND trial_index = %s)",
+            """
+            SELECT id FROM training_trial
+            WHERE id = %s OR (session_id = %s AND trial_index = %s)
+            """,
             (str(trial.id), str(session_id), trial.trialIndex),
         ).fetchone()
         if existing:
+            stored_trial = read_trial(connection, existing["id"])
+            if stored_trial is None:
+                raise HTTPException(status_code=500, detail="stored trial missing")
+            if not trials_match(stored_trial, trial):
+                raise HTTPException(
+                    status_code=409,
+                    detail="trial index already exists with different content",
+                )
             stored = read_session(connection, session_id)
             if stored is None:
                 raise HTTPException(status_code=500, detail="stored session missing")
@@ -104,9 +168,10 @@ def insert_session(connection: Any, payload: TrainingSessionIn) -> None:
         INSERT INTO training_session (
           id, mode, schema_version, geometry_version, random_seed,
           table_snapshot, player_snapshot, display_snapshot, threshold_mm,
-          trial_count, within_threshold_count, accuracy_5mm, accuracy_10mm, accuracy_15mm
+          trial_count, within_threshold_count, accuracy_5mm, accuracy_10mm, accuracy_15mm,
+          source
         ) VALUES (
-          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
         )
         """,
         (
@@ -124,6 +189,7 @@ def insert_session(connection: Any, payload: TrainingSessionIn) -> None:
             payload.accuracy5mm,
             payload.accuracy10mm,
             payload.accuracy15mm,
+            payload.source,
         ),
     )
 
@@ -138,7 +204,12 @@ def insert_trial(connection: Any, trial: TrainingTrialIn) -> None:
           position_error_mm, radial_error_mm, tangential_error_mm,
           direction_error_deg, aim_direction_error_deg, thickness_kind, thickness_delta,
           within_threshold, elapsed_ms, address_eye_height_mm,
-          address_eye_x, address_eye_y, address_eye_z
+          address_eye_x, address_eye_y, address_eye_z,
+          started_at, confirmed_at, first_estimate_x, first_estimate_y, first_placed_at,
+          nudge_count, placement_count, observe_ms, address_ms, min_eye_height_mm,
+          crouch_ms, yaw_span_deg, address_count, confirm_look_heading_deg,
+          confirm_look_pitch_deg, viewport_width, viewport_height, marker_style,
+          seen_before, draw_seed
         ) VALUES (
           %s, %s, %s, %s, %s, %s, %s,
           %s, %s, %s, %s, %s, %s, %s, %s,
@@ -146,7 +217,12 @@ def insert_trial(connection: Any, trial: TrainingTrialIn) -> None:
           %s, %s, %s,
           %s, %s, %s, %s,
           %s, %s, %s,
-          %s, %s, %s
+          %s, %s, %s,
+          %s, %s, %s, %s, %s,
+          %s, %s, %s, %s, %s,
+          %s, %s, %s, %s,
+          %s, %s, %s, %s,
+          %s, %s
         )
         """,
         (
@@ -181,37 +257,47 @@ def insert_trial(connection: Any, trial: TrainingTrialIn) -> None:
             trial.addressEyeX,
             trial.addressEyeY,
             trial.addressEyeZ,
+            trial.startedAt,
+            trial.confirmedAt,
+            trial.firstEstimateX,
+            trial.firstEstimateY,
+            trial.firstPlacedAt,
+            trial.nudgeCount,
+            trial.placementCount,
+            trial.observeMs,
+            trial.addressMs,
+            trial.minEyeHeightMm,
+            trial.crouchMs,
+            trial.yawSpanDeg,
+            trial.addressCount,
+            trial.confirmLookHeadingDeg,
+            trial.confirmLookPitchDeg,
+            trial.viewportWidth,
+            trial.viewportHeight,
+            trial.markerStyle,
+            trial.seenBefore,
+            trial.drawSeed,
         ),
     )
 
 
 def refresh_practice_totals(connection: Any, session_id: UUID) -> None:
     rows = connection.execute(
-        "SELECT position_error_mm FROM training_trial WHERE session_id = %s",
+        "SELECT COUNT(*) AS n FROM training_trial WHERE session_id = %s",
         (str(session_id),),
-    ).fetchall()
-    trial_count = len(rows)
-    within5 = sum(1 for row in rows if row["position_error_mm"] <= 5)
-    within10 = sum(1 for row in rows if row["position_error_mm"] <= 10)
-    within15 = sum(1 for row in rows if row["position_error_mm"] <= 15)
+    ).fetchone()
+    trial_count = 0 if rows is None else int(rows["n"])
     connection.execute(
         """
         UPDATE training_session
         SET trial_count = %s,
-            within_threshold_count = %s,
-            accuracy_5mm = %s,
-            accuracy_10mm = %s,
-            accuracy_15mm = %s
+            within_threshold_count = NULL,
+            accuracy_5mm = NULL,
+            accuracy_10mm = NULL,
+            accuracy_15mm = NULL
         WHERE id = %s
         """,
-        (
-            trial_count,
-            within10,
-            0 if trial_count == 0 else within5 / trial_count,
-            0 if trial_count == 0 else within10 / trial_count,
-            0 if trial_count == 0 else within15 / trial_count,
-            str(session_id),
-        ),
+        (trial_count, str(session_id)),
     )
 
 
@@ -241,8 +327,19 @@ def read_session(connection: Any, session_id: UUID) -> dict[str, Any] | None:
         "accuracy5mm": session["accuracy_5mm"],
         "accuracy10mm": session["accuracy_10mm"],
         "accuracy15mm": session["accuracy_15mm"],
+        "source": session["source"],
         "trials": [serialize_trial(trial) for trial in trials],
     }
+
+
+def read_trial(connection: Any, trial_id: UUID) -> dict[str, Any] | None:
+    trial = connection.execute(
+        "SELECT * FROM training_trial WHERE id = %s",
+        (str(trial_id),),
+    ).fetchone()
+    if trial is None:
+        return None
+    return serialize_trial(trial)
 
 
 def serialize_trial(trial: dict[str, Any]) -> dict[str, Any]:
@@ -278,18 +375,90 @@ def serialize_trial(trial: dict[str, Any]) -> dict[str, Any]:
         "addressEyeX": trial["address_eye_x"],
         "addressEyeY": trial["address_eye_y"],
         "addressEyeZ": trial["address_eye_z"],
+        "startedAt": isoformat(trial.get("started_at")),
+        "confirmedAt": isoformat(trial.get("confirmed_at")),
+        "firstEstimateX": trial.get("first_estimate_x"),
+        "firstEstimateY": trial.get("first_estimate_y"),
+        "firstPlacedAt": isoformat(trial.get("first_placed_at")),
+        "nudgeCount": trial.get("nudge_count"),
+        "placementCount": trial.get("placement_count"),
+        "observeMs": trial.get("observe_ms"),
+        "addressMs": trial.get("address_ms"),
+        "minEyeHeightMm": trial.get("min_eye_height_mm"),
+        "crouchMs": trial.get("crouch_ms"),
+        "yawSpanDeg": trial.get("yaw_span_deg"),
+        "addressCount": trial.get("address_count"),
+        "confirmLookHeadingDeg": trial.get("confirm_look_heading_deg"),
+        "confirmLookPitchDeg": trial.get("confirm_look_pitch_deg"),
+        "viewportWidth": trial.get("viewport_width"),
+        "viewportHeight": trial.get("viewport_height"),
+        "markerStyle": trial.get("marker_style"),
+        "seenBefore": trial.get("seen_before"),
+        "drawSeed": trial.get("draw_seed"),
     }
+
+
+def isoformat(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.isoformat()
 
 
 def sessions_match(stored: dict[str, Any], payload: TrainingSessionIn) -> bool:
     comparable = payload.model_dump(mode="json")
+    stored_accuracy = stored["accuracy10mm"]
+    payload_accuracy = comparable["accuracy10mm"]
+    accuracy_matches = (
+        (stored_accuracy is None and payload_accuracy is None)
+        or (
+            stored_accuracy is not None
+            and payload_accuracy is not None
+            and abs(stored_accuracy - payload_accuracy) <= 1e-6
+        )
+    )
     return (
         stored["mode"] == comparable["mode"]
         and stored["trialCount"] == comparable["trialCount"]
         and stored["withinThresholdCount"] == comparable["withinThresholdCount"]
-        and abs(stored["accuracy10mm"] - comparable["accuracy10mm"]) <= 1e-6
+        and accuracy_matches
+        and stored.get("source", "user") == comparable.get("source", "user")
         and len(stored["trials"]) == len(comparable["trials"])
     )
+
+
+def trials_match(stored: dict[str, Any], trial: TrainingTrialIn) -> bool:
+    incoming = trial.model_dump(mode="json")
+    if stored["id"] != incoming["id"] or stored["sessionId"] != incoming["sessionId"]:
+        return False
+    for field in TRIAL_COMPARE_FIELDS:
+        if not values_match(stored.get(field), incoming.get(field)):
+            return False
+    return True
+
+
+def values_match(left: Any, right: Any) -> bool:
+    if left is None or right is None:
+        return left is None and right is None
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return abs(float(left) - float(right)) <= 1e-6
+    left_time = parse_time(left)
+    right_time = parse_time(right)
+    if left_time is not None and right_time is not None:
+        return left_time == right_time
+    return str(left) == str(right)
+
+
+def parse_time(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 @app.exception_handler(ValueError)

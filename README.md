@@ -36,7 +36,7 @@ copy .env.example .env
 # macOS / Linux: cp .env.example .env
 ```
 
-把 `.env` 里的密码改成本机值。仓库不提交 `.env`。
+把 `.env` 里的密码改成本机值。仓库不提交 `.env`。API 测试使用独立库 `chinese8_test`，连接串写在 `TEST_DATABASE_URL`，不要指向正式训练库。
 
 ## 启动
 
@@ -44,6 +44,12 @@ copy .env.example .env
 
 ```bash
 docker compose up -d
+```
+
+已有数据卷不会自动创建测试库。若还没有 `chinese8_test`，先建库：
+
+```bash
+docker exec chinese-8-ball-postgres psql -U chinese8 -d chinese8 -c "CREATE DATABASE chinese8_test;"
 ```
 
 再分别启动 API 和页面：
@@ -81,4 +87,5 @@ uv run --package chinese-8-ball-vision python -c "from chinese_8_ball_vision imp
 
 - 练习视频和分析中间结果只放在本地 `data/`，不要提交到 Git。
 - 训练记录保存在本机 PostgreSQL，不随仓库分发。
+- API 测试写入 `chinese8_test`，正式训练记录留在 `chinese8`。
 - API 只校验并入库，不重算瞄准几何。
