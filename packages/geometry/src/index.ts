@@ -7,6 +7,9 @@ export {
   DEFAULT_VERTICAL_FOV_DEG,
   GEOMETRY_VERSION,
   TABLE_LENGTH_MM,
+  TABLE_OUTER_HEIGHT_MM,
+  TABLE_OUTER_LENGTH_MM,
+  TABLE_OUTER_WIDTH_MM,
   TABLE_WIDTH_MM,
   WORLD_FRAME,
 } from "./constants.js";
@@ -73,6 +76,7 @@ export {
   pocketById,
   pocketGeometries,
 } from "./pockets.js";
+export { cushionSegments } from "./table-geom.js";
 export type { PocketGeometry, PocketId, PocketKind } from "./pockets.js";
 export {
   DEFAULT_TABLE,

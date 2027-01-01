@@ -7,6 +7,9 @@ import {
   DEFAULT_JAW_RADIUS_MM,
   DEFAULT_POCKET_MOUTH_MM,
   TABLE_LENGTH_MM,
+  TABLE_OUTER_HEIGHT_MM,
+  TABLE_OUTER_LENGTH_MM,
+  TABLE_OUTER_WIDTH_MM,
   TABLE_WIDTH_MM,
   THROW_MODEL_VERSION,
 } from "./constants.js";
@@ -25,6 +28,9 @@ export type TableConfig = {
   widthMm: number;
   halfLengthMm: number;
   halfWidthMm: number;
+  outerLengthMm: number;
+  outerWidthMm: number;
+  outerHeightMm: number;
   ballDiameterMm: number;
   ballRadiusMm: number;
   pocketMouthWidthMm: number;
@@ -52,6 +58,11 @@ export type TableConfigInput = {
   playing_surface?: {
     length?: unknown;
     width?: unknown;
+  };
+  outer?: {
+    length?: unknown;
+    width?: unknown;
+    height?: unknown;
   };
   height?: {
     cushion_top_from_floor?: unknown;
@@ -178,6 +189,24 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     900,
     1800,
   );
+  const outerLength = positiveNumber(
+    source.outer?.length,
+    TABLE_OUTER_LENGTH_MM,
+    length.value + 80,
+    3600,
+  );
+  const outerWidth = positiveNumber(
+    source.outer?.width,
+    TABLE_OUTER_WIDTH_MM,
+    width.value + 80,
+    2200,
+  );
+  const outerHeight = positiveNumber(
+    source.outer?.height,
+    TABLE_OUTER_HEIGHT_MM,
+    700,
+    1000,
+  );
   const diameter = positiveNumber(
     source.balls?.diameter,
     BALL_DIAMETER_MM,
@@ -254,6 +283,9 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     jawRadius.fallbackUsed ||
     friction.fallbackUsed ||
     restitution.fallbackUsed ||
+    outerLength.fallbackUsed ||
+    outerWidth.fallbackUsed ||
+    outerHeight.fallbackUsed ||
     height.source !== "measured-cloth";
 
   return {
@@ -263,6 +295,9 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     widthMm: width.value,
     halfLengthMm: length.value / 2,
     halfWidthMm: width.value / 2,
+    outerLengthMm: outerLength.value,
+    outerWidthMm: outerWidth.value,
+    outerHeightMm: outerHeight.value,
     ballDiameterMm: diameter.value,
     ballRadiusMm,
     pocketMouthWidthMm: mouth.value,
@@ -292,6 +327,11 @@ export const DEFAULT_TABLE = resolveTableConfig({
   id: "joy-standard",
   units: "mm",
   playing_surface: { length: TABLE_LENGTH_MM, width: TABLE_WIDTH_MM },
+  outer: {
+    length: TABLE_OUTER_LENGTH_MM,
+    width: TABLE_OUTER_WIDTH_MM,
+    height: TABLE_OUTER_HEIGHT_MM,
+  },
   height: {
     cushion_top_from_floor: DEFAULT_CUSHION_TOP_MM,
     cloth_from_floor: null,

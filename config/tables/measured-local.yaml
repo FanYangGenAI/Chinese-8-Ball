@@ -1,7 +1,7 @@
 table:
   id: measured-local
   brand: JOY
-  model: Q7
+  model: Q8
   source: pending-measurement
   units: mm
   playing_surface:

@@ -13,6 +13,7 @@ import {
 } from "./camera/observation";
 import { loadBrowserRuntimeConfig } from "./config/load-runtime";
 import { createTableScene } from "./scene/create-scene";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import "./style.css";
 
 const LAYOUT = {
@@ -83,7 +84,15 @@ if (!viewport) {
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.84;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 viewport.append(renderer.domElement);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+tableScene.setEnvironment(pmrem.fromScene(new RoomEnvironment(), 0.04).texture);
 
 const camera = new THREE.PerspectiveCamera(view.fovDeg, 1, 20, 20000);
 camera.up.set(0, 0, 1);
@@ -158,30 +167,9 @@ function bindControls(): void {
   });
   tableTop.addEventListener("input", () => {
     runtime = resolveRuntimeConfig({
-      table: {
-        table: {
-          id: runtime.table.id,
-          units: "mm",
-          playing_surface: {
-            length: runtime.table.lengthMm,
-            width: runtime.table.widthMm,
-          },
-          height: {
-            cushion_top_from_floor: Number(tableTop.value),
-            cloth_from_floor: null,
-            cushion_nose: null,
-            cushion_nose_fallback: runtime.table.cushionNoseFallbackMm,
-          },
-          pockets: {
-            mouth_width: runtime.table.pocketMouthWidthMm,
-            corner_aim_inset: runtime.table.cornerAimInsetMm,
-            side_aim_inset: runtime.table.sideAimInsetMm,
-            jaw_style: runtime.table.jawStyle,
-            jaw_radius_mm: runtime.table.jawRadiusMm,
-          },
-          balls: { diameter: runtime.table.ballDiameterMm },
-        },
-      },
+      table: tableInputFromRuntime(runtime, {
+        cushionTopMm: Number(tableTop.value),
+      }),
       player: {
         player: {
           stature_mm: runtime.player.statureMm,
@@ -202,30 +190,9 @@ function bindControls(): void {
   });
   width.addEventListener("input", () => {
     runtime = resolveRuntimeConfig({
-      table: {
-        table: {
-          id: runtime.table.id,
-          units: "mm",
-          playing_surface: {
-            length: runtime.table.lengthMm,
-            width: Number(width.value),
-          },
-          height: {
-            cushion_top_from_floor: runtime.table.cushionTopFromFloorMm,
-            cloth_from_floor: null,
-            cushion_nose: null,
-            cushion_nose_fallback: runtime.table.cushionNoseFallbackMm,
-          },
-          pockets: {
-            mouth_width: runtime.table.pocketMouthWidthMm,
-            corner_aim_inset: runtime.table.cornerAimInsetMm,
-            side_aim_inset: runtime.table.sideAimInsetMm,
-            jaw_style: runtime.table.jawStyle,
-            jaw_radius_mm: runtime.table.jawRadiusMm,
-          },
-          balls: { diameter: runtime.table.ballDiameterMm },
-        },
-      },
+      table: tableInputFromRuntime(runtime, {
+        widthMm: Number(width.value),
+      }),
     });
     tableScene.rebuildTable(runtime);
     refreshBalls();
@@ -348,6 +315,44 @@ function resize(): void {
   camera.aspect = width / Math.max(height, 1);
   camera.updateProjectionMatrix();
   render();
+}
+
+function tableInputFromRuntime(
+  current: RuntimeConfig,
+  overrides: { widthMm?: number; cushionTopMm?: number } = {},
+) {
+  const widthMm = overrides.widthMm ?? current.table.widthMm;
+  const railY = (current.table.outerWidthMm - current.table.widthMm) / 2;
+  return {
+    table: {
+      id: current.table.id,
+      units: "mm" as const,
+      playing_surface: {
+        length: current.table.lengthMm,
+        width: widthMm,
+      },
+      outer: {
+        length: current.table.outerLengthMm,
+        width: widthMm + railY * 2,
+        height: current.table.outerHeightMm,
+      },
+      height: {
+        cushion_top_from_floor:
+          overrides.cushionTopMm ?? current.table.cushionTopFromFloorMm,
+        cloth_from_floor: null,
+        cushion_nose: null,
+        cushion_nose_fallback: current.table.cushionNoseFallbackMm,
+      },
+      pockets: {
+        mouth_width: current.table.pocketMouthWidthMm,
+        corner_aim_inset: current.table.cornerAimInsetMm,
+        side_aim_inset: current.table.sideAimInsetMm,
+        jaw_style: current.table.jawStyle,
+        jaw_radius_mm: current.table.jawRadiusMm,
+      },
+      balls: { diameter: current.table.ballDiameterMm },
+    },
+  };
 }
 
 function input(selector: string): HTMLInputElement {

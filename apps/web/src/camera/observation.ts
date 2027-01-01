@@ -30,7 +30,7 @@ export function applyObservationCamera(
   view: ViewState,
   layout: { cue: Vec2; object: Vec2; pocketId: PocketId },
 ): void {
-  camera.up.set(0, 0, 1);
+  camera.up.set(0, view.mode === "top-down" ? 1 : 0, view.mode === "top-down" ? 0 : 1);
   camera.fov = view.fovDeg;
   camera.near = 20;
   camera.far = 20000;

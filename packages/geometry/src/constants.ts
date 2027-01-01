@@ -1,7 +1,13 @@
-/** Joy Q7 default playing-surface length in millimetres. */
+/** Joy Q8 default playing-surface length in millimetres. */
 export const TABLE_LENGTH_MM = 2540;
-/** Joy Q7 default playing-surface width in millimetres. */
+/** Joy Q8 default playing-surface width in millimetres. */
 export const TABLE_WIDTH_MM = 1260;
+/** Joy Q8 default outer frame length in millimetres. */
+export const TABLE_OUTER_LENGTH_MM = 2820;
+/** Joy Q8 default outer frame width in millimetres. */
+export const TABLE_OUTER_WIDTH_MM = 1540;
+/** Joy Q8 default outer frame height in millimetres. */
+export const TABLE_OUTER_HEIGHT_MM = 850;
 export const BALL_DIAMETER_MM = 57.15;
 export const BALL_RADIUS_MM = BALL_DIAMETER_MM / 2;
 export const DEFAULT_CUSHION_TOP_MM = 850;

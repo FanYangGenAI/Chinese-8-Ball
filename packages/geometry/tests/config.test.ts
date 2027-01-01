@@ -13,6 +13,9 @@ describe("config resolution", () => {
     const runtime = loadDefaultRuntimeConfig();
     expect(runtime.table.lengthMm).toBe(2540);
     expect(runtime.table.widthMm).toBe(1260);
+    expect(runtime.table.outerLengthMm).toBe(2820);
+    expect(runtime.table.outerWidthMm).toBe(1540);
+    expect(runtime.table.outerHeightMm).toBe(850);
     expect(runtime.table.ballDiameterMm).toBe(57.15);
     expectClose(runtime.table.clothFromFloorMm, 814);
     expectClose(runtime.table.ballCenterFromFloorMm, 842.575);

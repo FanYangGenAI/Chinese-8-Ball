@@ -116,6 +116,11 @@ export function overlayTableInput(
       length: overlay.playing_surface?.length ?? base.playing_surface?.length,
       width: overlay.playing_surface?.width ?? base.playing_surface?.width,
     },
+    outer: {
+      length: overlay.outer?.length ?? base.outer?.length,
+      width: overlay.outer?.width ?? base.outer?.width,
+      height: overlay.outer?.height ?? base.outer?.height,
+    },
     height: {
       cushion_top_from_floor:
         overlay.height?.cushion_top_from_floor ?? base.height?.cushion_top_from_floor,
@@ -252,5 +257,10 @@ export const DEFAULT_RUNTIME_CONFIG = resolveRuntimeConfig({
     id: DEFAULT_TABLE.id,
     units: "mm",
     playing_surface: { length: DEFAULT_TABLE.lengthMm, width: DEFAULT_TABLE.widthMm },
+    outer: {
+      length: DEFAULT_TABLE.outerLengthMm,
+      width: DEFAULT_TABLE.outerWidthMm,
+      height: DEFAULT_TABLE.outerHeightMm,
+    },
   },
 });

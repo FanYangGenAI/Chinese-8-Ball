@@ -1,7 +1,7 @@
 table:
   id: joy-standard
   brand: JOY
-  model: Q7
+  model: Q8
   source: manufacturer-catalog-and-rules
   units: mm
   playing_surface:
@@ -10,8 +10,8 @@ table:
     length_tolerance: 9
     width_tolerance: 9
   outer:
-    length: 2845
-    width: 1565
+    length: 2820
+    width: 1540
     height: 850
   height:
     cushion_top_from_floor: 850
