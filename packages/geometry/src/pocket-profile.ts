@@ -2,11 +2,13 @@ import type { TableConfig } from "./table.js";
 import type { JawCircle, PocketGeometry, PocketId, PocketKind } from "./pockets.js";
 import type { Vec2 } from "./vec.js";
 
+export type CurveSource = "estimated" | "measured";
+
 export type PocketJawTemplate = {
   kind: PocketKind;
   mouthWidthMm: number;
   jawRadiusMm: number;
-  jawCurveSource: "estimated" | "measured";
+  jawCurveSource: CurveSource;
 };
 
 export type PocketProfile = {
@@ -14,17 +16,32 @@ export type PocketProfile = {
   kind: PocketKind;
   mouthWidthMm: number;
   jawRadiusMm: number;
-  jawCurveSource: "estimated" | "measured";
+  jawCurveSource: CurveSource;
+  slateCutRadiusMm: number;
+  slateCutDepthMm: number;
+  slateCutSource: CurveSource;
+  leatherCurveSource: CurveSource;
   endpoints: readonly [Vec2, Vec2];
+  openingCenter: Vec2;
   aimPoint: Vec2;
   inwardNormal: Vec2;
   jaws: readonly [JawCircle, JawCircle];
   tangentPoints: readonly [Vec2, Vec2];
   mouthContour: Vec2[];
+  jawContour: Vec2[];
+  slateContour: Vec2[];
+  leatherContour: Vec2[];
   jawArcs: readonly [Vec2[], Vec2[]];
 };
 
-const ARC_STEPS = 12;
+const JAW_STEPS = 28;
+const SLATE_STEPS = 28;
+const LEATHER_STEPS = 28;
+const JOIN_STEPS = 32;
+const JOIN_HANDLE_MM = 12;
+const LEATHER_RADIUS_EXTRA_MM = 10;
+const CORNER_LEATHER_DEPTH_MM = 92;
+const SIDE_LEATHER_DEPTH_MM = 52;
 
 export function pocketJawTemplate(table: TableConfig, kind: PocketKind): PocketJawTemplate {
   return {
@@ -65,6 +82,16 @@ export function geometryFromProfile(profile: PocketProfile): PocketGeometry {
   };
 }
 
+export function isCenterSupportedBySlate(center: Vec2, table: TableConfig): boolean {
+  if (
+    Math.abs(center.x) > table.halfLengthMm + 0.05 ||
+    Math.abs(center.y) > table.halfWidthMm + 0.05
+  ) {
+    return false;
+  }
+  return pocketProfiles(table).every((profile) => !pointInPolygon(center, slateCutPolygon(profile, table)));
+}
+
 function cornerProfile(
   id: PocketId,
   signX: 1 | -1,
@@ -92,26 +119,51 @@ function cornerProfile(
     sampleJawArc(jaws[0], alongRailX, { x: signX, y: 0 }, radius),
     sampleJawArc(jaws[1], alongRailY, { x: 0, y: signY }, radius),
   ];
-  return {
+  const slateRadius = table.cornerSlateCutRadiusMm;
+  const slateDepth = table.cornerSlateCutDepthMm;
+  const slateLips: [Vec2, Vec2] = [
+    { x: signX * (a - slateRadius * Math.SQRT2), y: signY * b },
+    { x: signX * a, y: signY * (b - slateRadius * Math.SQRT2) },
+  ];
+  const slateContour = samplePocketEllipse(
+    openingCenter,
+    inwardNormal,
+    slateLips,
+    slateRadius,
+    slateDepth,
+    SLATE_STEPS,
+  );
+  const jawContour = joinJawFacing(jawArcs, jaws, openingCenter, inwardNormal, mouth, radius);
+  const leatherRadius = slateRadius + LEATHER_RADIUS_EXTRA_MM;
+  const leatherLips: [Vec2, Vec2] = [
+    { x: signX * (a - leatherRadius * Math.SQRT2), y: signY * b },
+    { x: signX * a, y: signY * (b - leatherRadius * Math.SQRT2) },
+  ];
+  const leatherContour = samplePocketEllipse(
+    openingCenter,
+    { x: -inwardNormal.x, y: -inwardNormal.y },
+    leatherLips,
+    leatherRadius,
+    CORNER_LEATHER_DEPTH_MM,
+    LEATHER_STEPS,
+  );
+  return finishProfile({
     id,
     kind: "corner",
-    mouthWidthMm: mouth,
-    jawRadiusMm: radius,
-    jawCurveSource: template.jawCurveSource,
+    mouth,
+    radius,
+    table,
     endpoints: [alongRailX, alongRailY],
-    aimPoint: {
-      x: openingCenter.x + inwardNormal.x * table.cornerAimInsetMm,
-      y: openingCenter.y + inwardNormal.y * table.cornerAimInsetMm,
-    },
+    openingCenter,
     inwardNormal,
     jaws,
     tangentPoints: [alongRailX, alongRailY],
-    mouthContour: joinMouthContour(jawArcs, openingCenter, mouth, {
-      x: openingCenter.x - inwardNormal.x * (mouth / 2),
-      y: openingCenter.y - inwardNormal.y * (mouth / 2),
-    }),
     jawArcs,
-  };
+    jawContour,
+    slateContour,
+    leatherContour,
+    aimInsetMm: table.cornerAimInsetMm,
+  });
 }
 
 function sideProfile(id: PocketId, signY: 1 | -1, table: TableConfig): PocketProfile {
@@ -134,25 +186,94 @@ function sideProfile(id: PocketId, signY: 1 | -1, table: TableConfig): PocketPro
     sampleJawArc(jaws[1], rightTangent, { x: -1, y: 0 }, radius),
   ];
   const openingCenter = { x: 0, y: signY * b };
-  return {
+  const slateRadius = table.sideSlateCutRadiusMm;
+  const slateDepth = table.sideSlateCutDepthMm;
+  const slateLips: [Vec2, Vec2] = [
+    { x: -slateRadius, y: signY * b },
+    { x: slateRadius, y: signY * b },
+  ];
+  const slateContour = samplePocketEllipse(
+    openingCenter,
+    inwardNormal,
+    slateLips,
+    slateRadius,
+    slateDepth,
+    SLATE_STEPS,
+  );
+  const jawContour = joinJawFacing(jawArcs, jaws, openingCenter, inwardNormal, mouth, radius);
+  const leatherRadius = slateRadius + LEATHER_RADIUS_EXTRA_MM;
+  const leatherLips: [Vec2, Vec2] = [
+    { x: -leatherRadius, y: signY * b },
+    { x: leatherRadius, y: signY * b },
+  ];
+  const leatherContour = samplePocketEllipse(
+    openingCenter,
+    { x: -inwardNormal.x, y: -inwardNormal.y },
+    leatherLips,
+    leatherRadius,
+    SIDE_LEATHER_DEPTH_MM,
+    LEATHER_STEPS,
+  );
+  return finishProfile({
     id,
     kind: "side",
-    mouthWidthMm: mouth,
-    jawRadiusMm: radius,
-    jawCurveSource: template.jawCurveSource,
+    mouth,
+    radius,
+    table,
     endpoints: [left, right],
-    aimPoint: {
-      x: openingCenter.x + inwardNormal.x * table.sideAimInsetMm,
-      y: openingCenter.y + inwardNormal.y * table.sideAimInsetMm,
-    },
+    openingCenter,
     inwardNormal,
     jaws,
     tangentPoints: [leftTangent, rightTangent],
-    mouthContour: joinMouthContour(jawArcs, openingCenter, mouth, {
-      x: 0,
-      y: signY * (b + mouth / 2),
-    }),
     jawArcs,
+    jawContour,
+    slateContour,
+    leatherContour,
+    aimInsetMm: table.sideAimInsetMm,
+  });
+}
+
+function finishProfile(input: {
+  id: PocketId;
+  kind: PocketKind;
+  mouth: number;
+  radius: number;
+  table: TableConfig;
+  endpoints: readonly [Vec2, Vec2];
+  openingCenter: Vec2;
+  inwardNormal: Vec2;
+  jaws: readonly [JawCircle, JawCircle];
+  tangentPoints: readonly [Vec2, Vec2];
+  jawArcs: readonly [Vec2[], Vec2[]];
+  jawContour: Vec2[];
+  slateContour: Vec2[];
+  leatherContour: Vec2[];
+  aimInsetMm: number;
+}): PocketProfile {
+  return {
+    id: input.id,
+    kind: input.kind,
+    mouthWidthMm: input.mouth,
+    jawRadiusMm: input.radius,
+    jawCurveSource: input.table.jawCurveSource,
+    slateCutRadiusMm: input.kind === "corner" ? input.table.cornerSlateCutRadiusMm : input.table.sideSlateCutRadiusMm,
+    slateCutDepthMm: input.kind === "corner" ? input.table.cornerSlateCutDepthMm : input.table.sideSlateCutDepthMm,
+    slateCutSource: input.table.slateCutSource,
+    leatherCurveSource: input.table.slateCutSource,
+    endpoints: input.endpoints,
+    openingCenter: input.openingCenter,
+    aimPoint: {
+      x: input.openingCenter.x + input.inwardNormal.x * input.aimInsetMm,
+      y: input.openingCenter.y + input.inwardNormal.y * input.aimInsetMm,
+    },
+    inwardNormal: input.inwardNormal,
+    jaws: input.jaws,
+    tangentPoints: input.tangentPoints,
+    mouthContour: input.jawContour,
+    jawContour: input.jawContour,
+    slateContour: input.slateContour,
+    leatherContour: input.leatherContour,
+    jawArcs: input.jawArcs,
   };
 }
 
@@ -176,23 +297,128 @@ function sampleJawArc(
     distanceSq(ccwPoint, mouthProbe) <= distanceSq(cwPoint, mouthProbe)
       ? start + Math.PI / 2
       : start - Math.PI / 2;
-  return sampleArc(jaw.center, radius, start, end, ARC_STEPS);
+  return sampleArc(jaw.center, radius, start, end, JAW_STEPS);
 }
 
-function joinMouthContour(
+function joinJawFacing(
   jawArcs: [Vec2[], Vec2[]],
+  jaws: readonly [JawCircle, JawCircle],
   openingCenter: Vec2,
+  inwardNormal: Vec2,
   mouth: number,
-  back: Vec2,
+  jawRadius: number,
 ): Vec2[] {
   const leftEnd = jawArcs[0][jawArcs[0].length - 1];
   const rightEnd = jawArcs[1][jawArcs[1].length - 1];
+  const back = {
+    x: openingCenter.x - inwardNormal.x * (mouth / 2 + jawRadius),
+    y: openingCenter.y - inwardNormal.y * (mouth / 2 + jawRadius),
+  };
+  const facingTangent = normalize({ x: -inwardNormal.y, y: inwardNormal.x });
+  const leftJoin = joinCubic(
+    leftEnd,
+    jawTravelTangent(jaws[0], jawArcs[0], true),
+    back,
+    facingTangent,
+    JOIN_HANDLE_MM,
+  );
+  const reversedRight = [...jawArcs[1]].reverse();
+  const rightJoin = joinCubic(
+    back,
+    facingTangent,
+    rightEnd,
+    jawTravelTangent(jaws[1], reversedRight, false),
+    JOIN_HANDLE_MM,
+  );
   return [
     ...jawArcs[0],
-    ...sampleArc(openingCenter, mouth / 2, angleOf(openingCenter, leftEnd), angleOf(openingCenter, back), 8).slice(1),
-    ...sampleArc(openingCenter, mouth / 2, angleOf(openingCenter, back), angleOf(openingCenter, rightEnd), 8).slice(1),
+    ...leftJoin.slice(1),
+    ...rightJoin.slice(1),
     ...[...jawArcs[1]].reverse().slice(1),
   ];
+}
+
+function samplePocketEllipse(
+  openingCenter: Vec2,
+  bulgeNormal: Vec2,
+  lips: readonly [Vec2, Vec2],
+  radius: number,
+  depth: number,
+  steps: number,
+): Vec2[] {
+  const tangent = normalize({
+    x: lips[1].x - lips[0].x,
+    y: lips[1].y - lips[0].y,
+  });
+  const points: Vec2[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const theta = (Math.PI * i) / steps;
+    points.push({
+      x: openingCenter.x + tangent.x * radius * Math.cos(theta) + bulgeNormal.x * depth * Math.sin(theta),
+      y: openingCenter.y + tangent.y * radius * Math.cos(theta) + bulgeNormal.y * depth * Math.sin(theta),
+    });
+  }
+  points[0] = { x: lips[1].x, y: lips[1].y };
+  points[points.length - 1] = { x: lips[0].x, y: lips[0].y };
+  return points;
+}
+
+function slateCutPolygon(profile: PocketProfile, table: TableConfig): Vec2[] {
+  const outward = { x: -profile.inwardNormal.x, y: -profile.inwardNormal.y };
+  const outside = {
+    x: profile.openingCenter.x + outward.x * 90,
+    y: profile.openingCenter.y + outward.y * 90,
+  };
+  if (profile.kind === "corner") {
+    const signX = profile.openingCenter.x >= 0 ? 1 : -1;
+    const signY = profile.openingCenter.y >= 0 ? 1 : -1;
+    return [
+      ...profile.slateContour,
+      { x: signX * (table.halfLengthMm + 80), y: signY * (table.halfWidthMm + 80) },
+    ];
+  }
+  return [...profile.slateContour, outside];
+}
+
+function joinCubic(
+  start: Vec2,
+  startTangent: Vec2,
+  end: Vec2,
+  endTangent: Vec2,
+  handleMm: number,
+): Vec2[] {
+  return cubicBezier(
+    start,
+    {
+      x: start.x + startTangent.x * handleMm,
+      y: start.y + startTangent.y * handleMm,
+    },
+    {
+      x: end.x - endTangent.x * handleMm,
+      y: end.y - endTangent.y * handleMm,
+    },
+    end,
+    JOIN_STEPS,
+  );
+}
+
+export function cubicBezier(
+  p0: Vec2,
+  p1: Vec2,
+  p2: Vec2,
+  p3: Vec2,
+  steps: number,
+): Vec2[] {
+  const points: Vec2[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const u = 1 - t;
+    points.push({
+      x: u ** 3 * p0.x + 3 * u ** 2 * t * p1.x + 3 * u * t ** 2 * p2.x + t ** 3 * p3.x,
+      y: u ** 3 * p0.y + 3 * u ** 2 * t * p1.y + 3 * u * t ** 2 * p2.y + t ** 3 * p3.y,
+    });
+  }
+  return points;
 }
 
 export function sampleArc(
@@ -216,6 +442,66 @@ export function sampleArc(
   return points;
 }
 
+export function contourTangents(path: Vec2[]): Vec2[] {
+  return path.map((_, index) => {
+    const prev = path[Math.max(index - 1, 0)];
+    const next = path[Math.min(index + 1, path.length - 1)];
+    return normalize({ x: next.x - prev.x, y: next.y - prev.y });
+  });
+}
+
+function jawTravelTangent(jaw: JawCircle, path: Vec2[], atEnd: boolean): Vec2 {
+  if (path.length < 2 || jaw.radiusMm <= 0) {
+    return atEnd ? endTangent(path) : startTangent(path);
+  }
+  const point = atEnd ? path[path.length - 1] : path[0];
+  const neighbor = atEnd ? path[path.length - 2] : path[1];
+  const travel = atEnd
+    ? { x: point.x - neighbor.x, y: point.y - neighbor.y }
+    : { x: neighbor.x - point.x, y: neighbor.y - point.y };
+  const radial = { x: point.x - jaw.center.x, y: point.y - jaw.center.y };
+  const tangent = { x: -radial.y, y: radial.x };
+  const signed =
+    tangent.x * travel.x + tangent.y * travel.y < 0
+      ? { x: -tangent.x, y: -tangent.y }
+      : tangent;
+  return normalize(signed);
+}
+
+function startTangent(path: Vec2[]): Vec2 {
+  if (path.length < 2) {
+    return { x: 1, y: 0 };
+  }
+  return normalize({
+    x: path[1].x - path[0].x,
+    y: path[1].y - path[0].y,
+  });
+}
+
+function endTangent(path: Vec2[]): Vec2 {
+  if (path.length < 2) {
+    return { x: 1, y: 0 };
+  }
+  const last = path[path.length - 1];
+  const prev = path[path.length - 2];
+  return normalize({ x: last.x - prev.x, y: last.y - prev.y });
+}
+
+function pointInPolygon(point: Vec2, polygon: Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const pi = polygon[i];
+    const pj = polygon[j];
+    const intersects =
+      pi.y > point.y !== pj.y > point.y &&
+      point.x < ((pj.x - pi.x) * (point.y - pi.y)) / (pj.y - pi.y + Number.EPSILON) + pi.x;
+    if (intersects) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 function pointOnCircle(center: Vec2, radius: number, angle: number): Vec2 {
   return {
     x: center.x + Math.cos(angle) * radius,
@@ -223,8 +509,9 @@ function pointOnCircle(center: Vec2, radius: number, angle: number): Vec2 {
   };
 }
 
-function angleOf(center: Vec2, point: Vec2): number {
-  return Math.atan2(point.y - center.y, point.x - center.x);
+function normalize(vector: Vec2): Vec2 {
+  const mag = Math.hypot(vector.x, vector.y) || 1;
+  return { x: vector.x / mag, y: vector.y / mag };
 }
 
 function distanceSq(a: Vec2, b: Vec2): number {

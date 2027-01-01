@@ -148,6 +148,12 @@ export function overlayTableInput(
         jaw_style: overlay.pockets?.corner?.jaw_style ?? base.pockets?.corner?.jaw_style,
         jaw_radius_mm:
           overlay.pockets?.corner?.jaw_radius_mm ?? base.pockets?.corner?.jaw_radius_mm,
+        slate_cut_radius_mm:
+          overlay.pockets?.corner?.slate_cut_radius_mm ??
+          base.pockets?.corner?.slate_cut_radius_mm,
+        slate_cut_depth_mm:
+          overlay.pockets?.corner?.slate_cut_depth_mm ??
+          base.pockets?.corner?.slate_cut_depth_mm,
       },
       side: {
         mouth_width: overlay.pockets?.side?.mouth_width ?? base.pockets?.side?.mouth_width,
@@ -155,6 +161,12 @@ export function overlayTableInput(
         jaw_style: overlay.pockets?.side?.jaw_style ?? base.pockets?.side?.jaw_style,
         jaw_radius_mm:
           overlay.pockets?.side?.jaw_radius_mm ?? base.pockets?.side?.jaw_radius_mm,
+        slate_cut_radius_mm:
+          overlay.pockets?.side?.slate_cut_radius_mm ??
+          base.pockets?.side?.slate_cut_radius_mm,
+        slate_cut_depth_mm:
+          overlay.pockets?.side?.slate_cut_depth_mm ??
+          base.pockets?.side?.slate_cut_depth_mm,
       },
     },
     balls: {

@@ -24,10 +24,10 @@ export function createFurnitureMaterials(): FurnitureMaterials {
     cloth: new THREE.MeshPhysicalMaterial({
       map: clothMap,
       color: "#1dcb4e",
-      roughness: 0.74,
-      sheen: 0.7,
+      roughness: 0.78,
+      sheen: 0.82,
       sheenColor: new THREE.Color("#e7ffd8"),
-      sheenRoughness: 0.62,
+      sheenRoughness: 0.58,
     }),
     wood: new THREE.MeshPhysicalMaterial({
       map: woodMap,
@@ -54,13 +54,10 @@ export function createFurnitureMaterials(): FurnitureMaterials {
     }),
     leather: new THREE.MeshStandardMaterial({
       color: "#e6d0a6",
-      roughness: 0.62,
+      roughness: 0.58,
+      side: THREE.DoubleSide,
     }),
-    net: new THREE.MeshStandardMaterial({
-      color: "#f4f1e8",
-      roughness: 0.86,
-      wireframe: true,
-    }),
+    net: createNetMaterial(),
     gold: new THREE.MeshStandardMaterial({
       color: "#c4a15d",
       roughness: 0.3,
@@ -84,11 +81,60 @@ function paintCloth(): THREE.CanvasTexture {
   return canvasTexture(512, 512, (ctx, w, h) => {
     ctx.fillStyle = "#18c248";
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 12000; i += 1) {
-      ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.08})`;
+    for (let i = 0; i < 22000; i += 1) {
+      ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.1})`;
       ctx.fillRect(Math.random() * w, Math.random() * h, 1, 2);
     }
-  }, 8, 4);
+    for (let i = 0; i < 8000; i += 1) {
+      ctx.fillStyle = `rgba(0,40,12,${Math.random() * 0.08})`;
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1, 1);
+    }
+  }, 10, 6);
+}
+
+function createNetMaterial(): THREE.MeshStandardMaterial {
+  const weave = canvasTexture(256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = "#f4f1e8";
+    ctx.lineWidth = 3;
+    for (let i = -h; i < w + h; i += 16) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + h, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i - h, h);
+      ctx.stroke();
+    }
+  }, 6, 4);
+  const alpha = canvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 3;
+    for (let i = -h; i < w + h; i += 16) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + h, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i - h, h);
+      ctx.stroke();
+    }
+  }, 6, 4);
+  return new THREE.MeshStandardMaterial({
+    map: weave,
+    alphaMap: alpha,
+    color: "#f4f1e8",
+    roughness: 0.86,
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    alphaTest: 0.18,
+  });
 }
 
 function paintWood(): THREE.CanvasTexture {

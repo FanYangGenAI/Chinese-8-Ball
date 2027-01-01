@@ -2,6 +2,7 @@ import { type RuntimeConfig } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
 import { createTableMaterials, type TableMaterials } from "./materials";
 import { createJoyFurniture } from "./joy-furniture";
+import { createPocketDebugOverlay } from "./pocket-overlay";
 
 export type BallPose = {
   id: "cue" | "object" | "ghost";
@@ -20,7 +21,9 @@ export type TableScene = {
   dispose: () => void;
 };
 
-export function createTableScene(runtime: RuntimeConfig): TableScene {
+export function createTableScene(
+  runtime: RuntimeConfig,
+): TableScene & { setOverlayVisible: (visible: boolean) => void } {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#16110e");
   scene.up.set(0, 0, 1);
@@ -30,6 +33,8 @@ export function createTableScene(runtime: RuntimeConfig): TableScene {
   key.position.set(0, -200, 2800);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
+  key.shadow.radius = 3;
+  key.shadow.bias = -0.0004;
   key.shadow.camera.near = 200;
   key.shadow.camera.far = 5000;
   key.shadow.camera.left = -2200;
@@ -43,6 +48,9 @@ export function createTableScene(runtime: RuntimeConfig): TableScene {
   const materials = createTableMaterials();
   const root = new THREE.Group();
   scene.add(root);
+  let overlay = createPocketDebugOverlay(runtime);
+  overlay.visible = false;
+  scene.add(overlay);
 
   const ballMeshes = new Map<string, THREE.Mesh>();
   let clothHeightMm = runtime.table.clothFromFloorMm;
@@ -56,6 +64,10 @@ export function createTableScene(runtime: RuntimeConfig): TableScene {
     clothHeightMm = next.table.clothFromFloorMm;
     ballCenterZMm = next.table.ballCenterFromFloorMm;
     root.add(createJoyFurniture(next));
+    scene.remove(overlay);
+    overlay = createPocketDebugOverlay(next);
+    overlay.visible = false;
+    scene.add(overlay);
     for (const mesh of ballMeshes.values()) {
       mesh.position.z = ballCenterZMm;
       root.add(mesh);
@@ -93,6 +105,9 @@ export function createTableScene(runtime: RuntimeConfig): TableScene {
     },
     setBalls,
     setGhostVisible,
+    setOverlayVisible: (visible) => {
+      overlay.visible = visible;
+    },
     rebuildTable,
     setEnvironment: (texture) => {
       scene.environment = texture;

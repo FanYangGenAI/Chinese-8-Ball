@@ -41,8 +41,70 @@ describe("shared pocket profiles", () => {
     });
     const baseCorner = pocketProfileById("top-right", DEFAULT_TABLE);
     const insetCorner = pocketProfileById("top-right", inset);
+    const baseSide = pocketProfileById("top-side", DEFAULT_TABLE);
+    const insetSide = pocketProfileById("top-side", inset);
     expectVecClose(insetCorner.endpoints[0], baseCorner.endpoints[0]);
     expectVecClose(insetCorner.jaws[0].center, baseCorner.jaws[0].center);
+    expectVecClose(insetCorner.openingCenter, baseCorner.openingCenter);
+    expectVecClose(insetCorner.slateContour[0], baseCorner.slateContour[0]);
+    expectVecClose(insetSide.leatherContour[4], baseSide.leatherContour[4]);
     expect(insetCorner.aimPoint.x).not.toBeCloseTo(baseCorner.aimPoint.x, 3);
+  });
+
+  it("keeps jaw-to-facing joins G0 continuous", () => {
+    for (const profile of pocketProfiles(DEFAULT_TABLE)) {
+      const jawEnd = profile.jawArcs[0][profile.jawArcs[0].length - 1];
+      const join = profile.jawContour.find(
+        (point) => Math.hypot(point.x - jawEnd.x, point.y - jawEnd.y) < 0.05,
+      );
+      expect(join).toBeDefined();
+      expect(profile.slateCutSource).toBe("estimated");
+      expect(profile.leatherCurveSource).toBe("estimated");
+      expect(profile.slateCutRadiusMm).not.toBe(profile.mouthWidthMm / 2);
+    }
+  });
+
+  it("keeps jaw-to-facing joins G1 continuous", () => {
+    for (const profile of pocketProfiles(DEFAULT_TABLE)) {
+      const jawEndIndex = profile.jawArcs[0].length - 1;
+      const jawPrev = profile.jawArcs[0][jawEndIndex - 1];
+      const jawEnd = profile.jawArcs[0][jawEndIndex];
+      const jawCenter = profile.jaws[0].center;
+      const radial = { x: jawEnd.x - jawCenter.x, y: jawEnd.y - jawCenter.y };
+      const jawTangent = { x: -radial.y, y: radial.x };
+      const travel = { x: jawEnd.x - jawPrev.x, y: jawEnd.y - jawPrev.y };
+      const signedJaw =
+        jawTangent.x * travel.x + jawTangent.y * travel.y < 0
+          ? { x: -jawTangent.x, y: -jawTangent.y }
+          : jawTangent;
+      const joinIndex = profile.jawContour.findIndex(
+        (point) => Math.hypot(point.x - jawEnd.x, point.y - jawEnd.y) < 0.05,
+      );
+      const joinNext = profile.jawContour[joinIndex + 1];
+      const joinTangent = { x: joinNext.x - jawEnd.x, y: joinNext.y - jawEnd.y };
+      const jawMag = Math.hypot(signedJaw.x, signedJaw.y);
+      const joinMag = Math.hypot(joinTangent.x, joinTangent.y);
+      const alignment =
+        (signedJaw.x * joinTangent.x + signedJaw.y * joinTangent.y) / (jawMag * joinMag);
+      expect(alignment).toBeGreaterThan(0.98);
+    }
+  });
+
+  it("keeps slate cuts inside the bed and leather cuts on the rail", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const side = pocketProfileById("top-side", DEFAULT_TABLE);
+    const cornerSlateMid = corner.slateContour[Math.floor(corner.slateContour.length / 2)];
+    const cornerLeatherMid = corner.leatherContour[Math.floor(corner.leatherContour.length / 2)];
+    const sideSlateMid = side.slateContour[Math.floor(side.slateContour.length / 2)];
+    const sideLeatherMid = side.leatherContour[Math.floor(side.leatherContour.length / 2)];
+    expect(cornerSlateMid.x).toBeLessThan(DEFAULT_TABLE.halfLengthMm);
+    expect(cornerSlateMid.y).toBeLessThan(DEFAULT_TABLE.halfWidthMm);
+    expect(
+      cornerLeatherMid.x > DEFAULT_TABLE.halfLengthMm ||
+        cornerLeatherMid.y > DEFAULT_TABLE.halfWidthMm,
+    ).toBe(true);
+    expect(sideSlateMid.y).toBeLessThan(DEFAULT_TABLE.halfWidthMm);
+    expect(sideLeatherMid.y).toBeGreaterThan(DEFAULT_TABLE.halfWidthMm);
+    expect(corner.leatherContour[0]).not.toEqual(corner.slateContour[0]);
   });
 });

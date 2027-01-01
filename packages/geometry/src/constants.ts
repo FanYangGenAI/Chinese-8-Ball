@@ -16,6 +16,11 @@ export const DEFAULT_POCKET_MOUTH_MM = 85;
 export const DEFAULT_VERTICAL_FOV_DEG = 50;
 /** Unmeasured rounded-jaw radius used until the practice table is measured. */
 export const DEFAULT_JAW_RADIUS_MM = 15;
+/** Unmeasured slate-cut fallback radii and depths. Not manufacturer data. */
+export const DEFAULT_CORNER_SLATE_CUT_RADIUS_MM = 48;
+export const DEFAULT_SIDE_SLATE_CUT_RADIUS_MM = 52;
+export const DEFAULT_CORNER_SLATE_CUT_DEPTH_MM = 40;
+export const DEFAULT_SIDE_SLATE_CUT_DEPTH_MM = 46;
 export const DEFAULT_BALL_FRICTION = 0.06;
 export const DEFAULT_BALL_RESTITUTION = 0.95;
 export const THROW_MODEL_VERSION = "cit-sit-v1";

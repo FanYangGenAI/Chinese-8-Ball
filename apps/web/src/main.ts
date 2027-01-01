@@ -1,4 +1,5 @@
 import {
+  pocketProfileById,
   resolveRuntimeConfig,
   shotGeometry,
   type PocketId,
@@ -50,6 +51,11 @@ let inspect:
   | "side-top"
   | "side-natural"
   | "side-low"
+  | "corner-yaml"
+  | "side-yaml"
+  | "corner-ball"
+  | "side-ball"
+  | "overlay-top"
   | null = "corner-top";
 const tableScene = createTableScene(runtime);
 const initialShot = shotGeometry(
@@ -111,6 +117,8 @@ tableScene.setEnvironment(environment);
 
 const camera = new THREE.PerspectiveCamera(view.fovDeg, 1, 20, 20000);
 camera.up.set(0, 0, 1);
+const overlayCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 20000);
+overlayCamera.up.set(0, 1, 0);
 
 let glbScene: Awaited<ReturnType<typeof createGlbTableScene>> | null = null;
 const babylonView = createBabylonTableView(canvasC, runtime);
@@ -273,6 +281,11 @@ function renderInspect(): void {
     { id: "side-top", label: "中袋正俯视" },
     { id: "side-natural", label: "中袋自然站立" },
     { id: "side-low", label: "中袋低视角" },
+    { id: "corner-yaml", label: "角袋 YAML 自然观察" },
+    { id: "side-yaml", label: "中袋 YAML 自然观察" },
+    { id: "corner-ball", label: "角袋标准球" },
+    { id: "side-ball", label: "中袋标准球" },
+    { id: "overlay-top", label: "开发正交轮廓" },
   ];
   host.innerHTML = items
     .map(
@@ -284,6 +297,7 @@ function renderInspect(): void {
     button.addEventListener("click", () => {
       inspect = button.getAttribute("data-inspect") as NonNullable<typeof inspect>;
       renderInspect();
+      refreshBalls();
       render();
     });
   });
@@ -328,9 +342,17 @@ function refreshBalls(): void {
       LAYOUT.object,
     runtime.table,
   );
+  const inspectBall = inspectBallPose();
+  const hideInspectBalls = inspect === "overlay-top";
   const balls = [
-    { id: "cue" as const, ...LAYOUT.cue },
-    { id: "object" as const, ...LAYOUT.object },
+    {
+      id: "cue" as const,
+      ...(inspectBall || hideInspectBalls ? { x: -1800, y: -1800 } : LAYOUT.cue),
+    },
+    {
+      id: "object" as const,
+      ...(inspectBall ?? (hideInspectBalls ? { x: -1800, y: -1800 } : LAYOUT.object)),
+    },
     {
       id: "ghost" as const,
       x: shot?.ghostCenter.x ?? LAYOUT.object.x,
@@ -344,14 +366,51 @@ function refreshBalls(): void {
   babylonView.setBalls(balls, runtime.table.ballCenterFromFloorMm, revealed);
 }
 
+function inspectBallPose(): { x: number; y: number } | null {
+  if (inspect === "corner-ball") {
+    const pocket = pocketProfileById("top-right", runtime.table);
+    return {
+      x: pocket.openingCenter.x + pocket.inwardNormal.x * 92,
+      y: pocket.openingCenter.y + pocket.inwardNormal.y * 92,
+    };
+  }
+  if (inspect === "side-ball") {
+    return { x: 0, y: 540 };
+  }
+  return null;
+}
+
 function render(): void {
-  if (inspect) {
+  const activeCamera = inspect === "overlay-top" ? overlayCamera : camera;
+  if (inspect === "overlay-top") {
+    applyOverlayCamera(overlayCamera, runtime);
+  } else if (inspect) {
     applyInspectCamera(camera, runtime, inspect);
   } else {
     applyObservationCamera(camera, runtime, view, LAYOUT);
   }
-  rendererA.render(tableScene.scene, camera);
+  tableScene.setOverlayVisible(inspect === "overlay-top");
+  rendererA.render(tableScene.scene, activeCamera);
   updateHud();
+}
+
+function applyOverlayCamera(
+  targetCamera: THREE.OrthographicCamera,
+  current: RuntimeConfig,
+): void {
+  const clothZ = current.table.clothFromFloorMm;
+  const aspect = camera.aspect || 1;
+  const halfHeight = 720;
+  targetCamera.left = -halfHeight * aspect;
+  targetCamera.right = halfHeight * aspect;
+  targetCamera.top = halfHeight;
+  targetCamera.bottom = -halfHeight;
+  targetCamera.near = 1;
+  targetCamera.far = 20000;
+  targetCamera.up.set(0, 1, 0);
+  targetCamera.position.set(560, 340, clothZ + 1200);
+  targetCamera.lookAt(560, 340, clothZ);
+  targetCamera.updateProjectionMatrix();
 }
 
 function applyInspectCamera(
@@ -361,9 +420,9 @@ function applyInspectCamera(
 ): void {
   const clothZ = current.table.clothFromFloorMm;
   const pocket =
-    mode.startsWith("corner")
-      ? current.pockets.find((item) => item.id === "top-right")
-      : current.pockets.find((item) => item.id === "top-side");
+    mode.startsWith("side")
+      ? current.pockets.find((item) => item.id === "top-side")
+      : current.pockets.find((item) => item.id === "top-right");
   const aim = pocket?.aimPoint ?? { x: 800, y: 500 };
   targetCamera.up.set(0, 0, 1);
   targetCamera.near = 8;
@@ -373,7 +432,15 @@ function applyInspectCamera(
     targetCamera.fov = 28;
     targetCamera.position.set(aim.x, aim.y, clothZ + 380);
     targetCamera.lookAt(aim.x, aim.y, clothZ);
-  } else if (mode.endsWith("natural")) {
+  } else if (mode.endsWith("yaml")) {
+    targetCamera.fov = current.display.fovDeg;
+    targetCamera.position.set(
+      aim.x - 260,
+      aim.y - 340,
+      current.player.eyeHeightMm,
+    );
+    targetCamera.lookAt(aim.x, aim.y, clothZ + 8);
+  } else if (mode.endsWith("natural") || mode.endsWith("ball")) {
     targetCamera.fov = 32;
     targetCamera.position.set(aim.x - 240, aim.y - 300, clothZ + 520);
     targetCamera.lookAt(aim.x, aim.y, clothZ + 6);

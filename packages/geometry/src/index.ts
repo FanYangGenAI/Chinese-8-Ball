@@ -3,7 +3,11 @@ export {
   BALL_RADIUS_MM,
   DEFAULT_CUSHION_NOSE_FALLBACK_MM,
   DEFAULT_CUSHION_TOP_MM,
+  DEFAULT_CORNER_SLATE_CUT_DEPTH_MM,
+  DEFAULT_CORNER_SLATE_CUT_RADIUS_MM,
   DEFAULT_POCKET_MOUTH_MM,
+  DEFAULT_SIDE_SLATE_CUT_DEPTH_MM,
+  DEFAULT_SIDE_SLATE_CUT_RADIUS_MM,
   DEFAULT_VERTICAL_FOV_DEG,
   GEOMETRY_VERSION,
   TABLE_LENGTH_MM,
@@ -78,11 +82,14 @@ export {
 } from "./pockets.js";
 export { cushionSegments } from "./table-geom.js";
 export {
+  contourTangents,
+  cubicBezier,
+  isCenterSupportedBySlate,
   pocketProfileById,
   pocketProfiles,
   sampleArc,
 } from "./pocket-profile.js";
-export type { PocketJawTemplate, PocketProfile } from "./pocket-profile.js";
+export type { CurveSource, PocketJawTemplate, PocketProfile } from "./pocket-profile.js";
 export type { PocketGeometry, PocketId, PocketKind } from "./pockets.js";
 export {
   DEFAULT_TABLE,

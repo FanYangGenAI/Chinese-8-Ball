@@ -1,4 +1,5 @@
 import { cutAngleDeg, firstContact, shotGeometry } from "./ghost-ball.js";
+import { isCenterSupportedBySlate } from "./pocket-profile.js";
 import { pocketById, type PocketId } from "./pockets.js";
 import { DEFAULT_TABLE, type TableConfig } from "./table.js";
 import {
@@ -35,7 +36,11 @@ export function isBallOnTable(
   const onCloth =
     Math.abs(center.x) <= table.halfLengthMm + RAIL_EPS_MM &&
     Math.abs(center.y) <= table.halfWidthMm + RAIL_EPS_MM;
-  return onCloth && distanceToSolids(center, table) + RAIL_EPS_MM >= table.ballRadiusMm;
+  return (
+    onCloth &&
+    isCenterSupportedBySlate(center, table) &&
+    distanceToSolids(center, table) + RAIL_EPS_MM >= table.ballRadiusMm
+  );
 }
 
 export function isFrozenToRail(

@@ -37,8 +37,7 @@ describe("layout legality", () => {
   });
 
   it("does not treat a ball in front of the side pocket as frozen", () => {
-    const pocketFrontY = DEFAULT_TABLE.halfWidthMm - DEFAULT_TABLE.ballRadiusMm;
-    const objectCenter = { x: 0, y: pocketFrontY };
+    const objectCenter = { x: 0, y: 540 };
     expect(isBallOnTable(objectCenter)).toBe(true);
     const result = checkLayoutLegality({
       cueCenter: { x: 0, y: 200 },
@@ -47,6 +46,17 @@ describe("layout legality", () => {
     });
     expect(result.frozenToRail).toBe(false);
     expect(result.legal).toBe(true);
+  });
+
+  it("rejects a ball whose center is over the side-pocket slate cut", () => {
+    expect(isBallOnTable({ x: 0, y: 600 })).toBe(false);
+    const result = checkLayoutLegality({
+      cueCenter: { x: 0, y: 200 },
+      objectCenter: { x: 0, y: 600 },
+      pocketId: "top-side",
+    });
+    expect(result.legal).toBe(false);
+    expect(result.issues).toContain("object-off-table");
   });
 
   it("detects a ball frozen to a solid side cushion", () => {

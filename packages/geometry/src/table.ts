@@ -4,8 +4,12 @@ import {
   DEFAULT_BALL_RESTITUTION,
   DEFAULT_CUSHION_NOSE_FALLBACK_MM,
   DEFAULT_CUSHION_TOP_MM,
+  DEFAULT_CORNER_SLATE_CUT_DEPTH_MM,
+  DEFAULT_CORNER_SLATE_CUT_RADIUS_MM,
   DEFAULT_JAW_RADIUS_MM,
   DEFAULT_POCKET_MOUTH_MM,
+  DEFAULT_SIDE_SLATE_CUT_DEPTH_MM,
+  DEFAULT_SIDE_SLATE_CUT_RADIUS_MM,
   TABLE_LENGTH_MM,
   TABLE_OUTER_HEIGHT_MM,
   TABLE_OUTER_LENGTH_MM,
@@ -43,6 +47,11 @@ export type TableConfig = {
   cornerJawRadiusMm: number;
   sideJawRadiusMm: number;
   jawCurveSource: "estimated" | "measured";
+  cornerSlateCutRadiusMm: number;
+  sideSlateCutRadiusMm: number;
+  cornerSlateCutDepthMm: number;
+  sideSlateCutDepthMm: number;
+  slateCutSource: "estimated" | "measured";
   ballFriction: number;
   ballRestitution: number;
   throwModel: string;
@@ -89,12 +98,16 @@ export type TableConfigInput = {
       aim_inset?: unknown;
       jaw_style?: unknown;
       jaw_radius_mm?: unknown;
+      slate_cut_radius_mm?: unknown;
+      slate_cut_depth_mm?: unknown;
     };
     side?: {
       mouth_width?: unknown;
       aim_inset?: unknown;
       jaw_style?: unknown;
       jaw_radius_mm?: unknown;
+      slate_cut_radius_mm?: unknown;
+      slate_cut_depth_mm?: unknown;
     };
   };
   balls?: {
@@ -279,6 +292,30 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     jawStyle === "point" ? 0 : jawRadius.value,
     40,
   );
+  const cornerSlateRadius = positiveNumber(
+    source.pockets?.corner?.slate_cut_radius_mm,
+    DEFAULT_CORNER_SLATE_CUT_RADIUS_MM,
+    30,
+    80,
+  );
+  const sideSlateRadius = positiveNumber(
+    source.pockets?.side?.slate_cut_radius_mm,
+    DEFAULT_SIDE_SLATE_CUT_RADIUS_MM,
+    30,
+    80,
+  );
+  const cornerSlateDepth = positiveNumber(
+    source.pockets?.corner?.slate_cut_depth_mm,
+    DEFAULT_CORNER_SLATE_CUT_DEPTH_MM,
+    20,
+    80,
+  );
+  const sideSlateDepth = positiveNumber(
+    source.pockets?.side?.slate_cut_depth_mm,
+    DEFAULT_SIDE_SLATE_CUT_DEPTH_MM,
+    20,
+    80,
+  );
   const friction = positiveNumber(
     source.physics?.ball_friction,
     DEFAULT_BALL_FRICTION,
@@ -335,6 +372,10 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     sideInset.fallbackUsed ||
     cornerJaw.fallbackUsed ||
     sideJaw.fallbackUsed ||
+    cornerSlateRadius.fallbackUsed ||
+    sideSlateRadius.fallbackUsed ||
+    cornerSlateDepth.fallbackUsed ||
+    sideSlateDepth.fallbackUsed ||
     noseFallback.fallbackUsed ||
     jawRadius.fallbackUsed ||
     friction.fallbackUsed ||
@@ -366,6 +407,11 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     cornerJawRadiusMm: jawStyle === "point" ? 0 : cornerJaw.value,
     sideJawRadiusMm: jawStyle === "point" ? 0 : sideJaw.value,
     jawCurveSource: source.pockets?.measured === true ? "measured" : "estimated",
+    cornerSlateCutRadiusMm: cornerSlateRadius.value,
+    sideSlateCutRadiusMm: sideSlateRadius.value,
+    cornerSlateCutDepthMm: cornerSlateDepth.value,
+    sideSlateCutDepthMm: sideSlateDepth.value,
+    slateCutSource: source.pockets?.measured === true ? "measured" : "estimated",
     ballFriction: friction.value,
     ballRestitution: restitution.value,
     throwModel:
