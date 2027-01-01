@@ -42,6 +42,7 @@ import {
 import { DrawLayoutError, drawBandLayout } from "./draw";
 import {
   formatOptionalDeg,
+  formatThicknessConclusion,
   layoutIssueLabel,
   layoutLegality,
   layoutTruth,
@@ -803,14 +804,12 @@ export function startTrainingApp(): void {
       host.innerHTML = "";
       return;
     }
-    const thickness =
+    const thickness = formatThicknessConclusion(
+      errors.thickness.kind,
       errors.thickness.kind === "hit" || errors.thickness.kind === "graze"
-        ? `${errors.thickness.kind}${
-            errors.thickness.thicknessDelta === null
-              ? ""
-              : ` / thickness_delta ${errors.thickness.thicknessDelta.toFixed(3)}`
-          }`
-        : errors.thickness.kind;
+        ? errors.thickness.thicknessDelta
+        : null,
+    );
     host.innerHTML = `
       <p class="legend"><span class="swatch estimate"></span>青色：你的估计点</p>
       <p class="legend"><span class="swatch truth"></span>橙色：正确假想球</p>
@@ -819,7 +818,7 @@ export function startTrainingApp(): void {
       <p>切向误差：${errors.tangentialErrorMm.toFixed(2)} mm</p>
       <p>方向角：${formatOptionalDeg(errors.directionErrorDeg)}</p>
       <p>瞄准方向误差：${formatOptionalDeg(errors.aimDirectionErrorDeg)}</p>
-      <p>偏厚偏薄：${thickness}</p>
+      <p>厚薄结论：${thickness}</p>
       <p>确认眼高：${confirmEyeHeightMm ?? "-"} mm</p>
     `;
   }

@@ -128,6 +128,28 @@ export function formatOptionalDeg(value: number | null): string {
   return value === null ? "未定义" : `${value.toFixed(2)}°`;
 }
 
+export function formatThicknessConclusion(
+  kind: string,
+  thicknessDelta: number | null,
+): string {
+  if (kind === "miss") {
+    return "未碰到目标球";
+  }
+  if (kind === "graze") {
+    return "只擦到目标球边缘，没有形成有效击打";
+  }
+  if (kind !== "hit") {
+    return "无法判断厚薄";
+  }
+  if (thicknessDelta === null) {
+    return "碰到了目标球，但无法比较厚薄";
+  }
+  if (Math.abs(thicknessDelta) < 0.01) {
+    return "厚薄基本正确";
+  }
+  return thicknessDelta > 0 ? "偏厚：这杆比正确瞄准更厚" : "偏薄：这杆比正确瞄准更薄";
+}
+
 export function pocketLabel(pocketId: PocketId): string {
   switch (pocketId) {
     case "top-right":

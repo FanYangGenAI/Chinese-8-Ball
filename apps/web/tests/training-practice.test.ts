@@ -6,6 +6,7 @@ import {
   DRAW_CUT_CAP_DEG,
   bandContains,
   formatOptionalDeg,
+  formatThicknessConclusion,
   layoutLegality,
   layoutTruth,
 } from "../src/training/layout-meta";
@@ -60,6 +61,16 @@ describe("practice layout, placement, and reveal", () => {
   it("does not render an undefined direction angle as zero", () => {
     expect(formatOptionalDeg(null)).toBe("未定义");
     expect(formatOptionalDeg(0)).toBe("0.00°");
+  });
+
+  it("explains thickness in Chinese", () => {
+    expect(formatThicknessConclusion("hit", -0.043)).toBe("偏薄：这杆比正确瞄准更薄");
+    expect(formatThicknessConclusion("hit", 0.08)).toBe("偏厚：这杆比正确瞄准更厚");
+    expect(formatThicknessConclusion("hit", 0.002)).toBe("厚薄基本正确");
+    expect(formatThicknessConclusion("miss", null)).toBe("未碰到目标球");
+    expect(formatThicknessConclusion("graze", null)).toBe(
+      "只擦到目标球边缘，没有形成有效击打",
+    );
   });
 
   it("keeps answering HUD free of answer leaks", () => {
