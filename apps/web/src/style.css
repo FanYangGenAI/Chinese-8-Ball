@@ -81,6 +81,21 @@ label {
   font-size: 0.9rem;
 }
 
+label.slider {
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+}
+
+label.slider input {
+  grid-column: 1 / -1;
+}
+
+label.slider strong {
+  font-variant-numeric: tabular-nums;
+  color: #f0d48a;
+  font-weight: 600;
+}
+
 .hint {
   color: #c5d4c9;
   line-height: 1.5;

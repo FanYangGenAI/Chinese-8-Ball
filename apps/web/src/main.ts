@@ -50,12 +50,12 @@ app.innerHTML = `
       <h1>自然观察瞄准</h1>
       <p class="status" id="status"></p>
       <div class="modes" id="modes"></div>
-      <label>眼高 mm <input id="eye" type="range" min="1400" max="1800" step="1" /></label>
-      <label>库边顶高 mm <input id="table-top" type="range" min="800" max="900" step="1" /></label>
-      <label>台面宽度 mm <input id="width" type="range" min="1200" max="1400" step="1" /></label>
-      <label>垂直 FOV ° <input id="fov" type="range" min="30" max="80" step="1" /></label>
-      <label>站距 mm <input id="stance" type="range" min="200" max="800" step="5" /></label>
-      <label>观看距离 mm <input id="viewing" type="range" min="300" max="1000" step="10" /></label>
+      <label class="slider"><span>眼高</span><strong id="eye-value"></strong><input id="eye" type="range" min="1400" max="1800" step="1" /></label>
+      <label class="slider"><span>库边顶高</span><strong id="table-top-value"></strong><input id="table-top" type="range" min="800" max="900" step="1" /></label>
+      <label class="slider"><span>台面宽度</span><strong id="width-value"></strong><input id="width" type="range" min="1200" max="1400" step="1" /></label>
+      <label class="slider"><span>垂直 FOV</span><strong id="fov-value"></strong><input id="fov" type="range" min="30" max="80" step="1" /></label>
+      <label class="slider"><span>站距</span><strong id="stance-value"></strong><input id="stance" type="range" min="200" max="800" step="5" /></label>
+      <label class="slider"><span>观看距离</span><strong id="viewing-value"></strong><input id="viewing" type="range" min="300" max="1000" step="10" /></label>
       <button id="reveal" type="button">揭晓核对视角</button>
       <p class="hint">默认自然观察，不站到瞄准线上。拖动台面可绕台走动。瞄准线观察和俯视只在揭晓后可用。</p>
       <pre class="meta" id="meta"></pre>
@@ -271,6 +271,12 @@ function render(): void {
 }
 
 function updateHud(): void {
+  setSliderValue("#eye-value", `${view.eyeHeightMm} mm`);
+  setSliderValue("#table-top-value", `${runtime.table.cushionTopFromFloorMm} mm`);
+  setSliderValue("#width-value", `${runtime.table.widthMm} mm`);
+  setSliderValue("#fov-value", `${view.fovDeg}°`);
+  setSliderValue("#stance-value", `${view.stanceDistanceMm} mm`);
+  setSliderValue("#viewing-value", `${runtime.display.viewingDistanceMm} mm`);
   const status = document.querySelector("#status");
   const meta = document.querySelector("#meta");
   const shot = shotGeometry(
@@ -318,6 +324,13 @@ function input(selector: string): HTMLInputElement {
     throw new Error(`Missing ${selector}`);
   }
   return element;
+}
+
+function setSliderValue(selector: string, value: string): void {
+  const element = document.querySelector(selector);
+  if (element) {
+    element.textContent = value;
+  }
 }
 
 function modeLabel(mode: ObservationMode): string {
