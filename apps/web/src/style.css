@@ -191,6 +191,34 @@ label.slider strong {
   margin: 0 0 4px;
 }
 
+.summary {
+  margin: 0 0 14px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #18241d;
+  line-height: 1.45;
+  font-size: 0.88rem;
+}
+
+.summary:empty {
+  display: none;
+}
+
+.summary p {
+  margin: 0 0 4px;
+}
+
+.trial-review {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
 @media (max-width: 860px) {
   .shell {
     grid-template-columns: 1fr;

@@ -27,6 +27,15 @@ import { createTableScene } from "../scene/create-scene";
 import { createTrainingOverlays } from "../scene/training-overlays";
 import { DEFAULT_LAYOUT, PRESET_LAYOUTS } from "../training-layout";
 import "../style.css";
+import {
+  BlindSetError,
+  drawBlindSet,
+  scoreBlindTrial,
+  summarizeBlindTest,
+  type BlindTrialPlan,
+  type BlindTrialRecord,
+  type ScoreSummary,
+} from "./blind";
 import { DrawLayoutError, drawBandLayout } from "./draw";
 import {
   formatOptionalDeg,
@@ -36,7 +45,11 @@ import {
   pocketLabel,
   type DistanceBand,
 } from "./layout-meta";
-import { sceneVisibility, type TrainingPhase } from "./visibility";
+import {
+  sceneVisibility,
+  type MarkerStyle,
+  type TrainingPhase,
+} from "./visibility";
 
 type ActiveLayout = {
   id: string;
@@ -45,6 +58,8 @@ type ActiveLayout = {
   pocketId: PocketId;
   distanceBand: DistanceBand;
 };
+
+type SessionMode = "practice" | "blind";
 
 export function startTrainingApp(): void {
   const app = document.querySelector<HTMLDivElement>("#app");
@@ -62,10 +77,18 @@ export function startTrainingApp(): void {
     distanceBand: "custom",
   };
   let phase: TrainingPhase = "setup";
+  let sessionMode: SessionMode = "practice";
   let estimate: Vec2 | null = null;
   let confirmEyeHeightMm: number | null = null;
   let drawSeed = 1;
   let statusNote = "先布置球位，确认合法后再开始作答。";
+  let trialStartedAt = 0;
+  let blindSeed = 2027;
+  let blindPlans: BlindTrialPlan[] = [];
+  let blindRecords: BlindTrialRecord[] = [];
+  let blindIndex = 0;
+  let blindSummary: ScoreSummary | null = null;
+  let persistNote = "";
 
   const tableScene = createTableScene(runtime);
   const overlays = createTrainingOverlays(runtime.table.ballRadiusMm);
@@ -78,6 +101,10 @@ export function startTrainingApp(): void {
         <h1>假想球训练</h1>
         <p class="status" id="status"></p>
         <p class="place-flag" id="place-flag">可放置：关闭</p>
+        <div class="actions">
+          <button id="mode-practice" type="button" class="active">练习模式</button>
+          <button id="mode-blind" type="button">十次盲测</button>
+        </div>
         <div class="actions" id="setup-actions">
           <button id="draw-near" type="button">近台抽题</button>
           <button id="draw-mid" type="button">中台抽题</button>
@@ -87,6 +114,7 @@ export function startTrainingApp(): void {
         <div class="presets" id="presets"></div>
         <div class="actions">
           <button id="start-trial" type="button">开始作答</button>
+          <button id="start-blind" type="button">开始十次盲测</button>
           <button id="snap-address" type="button">回到入位</button>
           <button id="confirm" type="button">确认估计点</button>
           <button id="review-top" type="button">复位俯视</button>
@@ -96,7 +124,8 @@ export function startTrainingApp(): void {
         <label class="slider"><span>站距</span><strong id="stance-value"></strong><input id="stance" type="range" min="0" max="900" step="5" /></label>
         <label class="slider"><span>视线俯仰</span><strong id="pitch-value"></strong><input id="pitch" type="range" min="-55" max="8" step="0.5" /></label>
         <div class="errors" id="errors"></div>
-        <p class="hint">布置阶段可拖动母球和目标球。作答时左键绕台，右键转视线。入位后左键粗放估计点，方向键 1 mm、Shift 5 mm 微调。</p>
+        <div class="summary" id="summary"></div>
+        <p class="hint">布置阶段可拖动母球和目标球。作答时左键绕台，右键转视线。入位后左键粗放估计点，方向键 1 mm、Shift 5 mm 微调。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -128,8 +157,24 @@ export function startTrainingApp(): void {
   bindControls();
   bindPointer(renderer.domElement);
   window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("beforeunload", (event) => {
+    if (sessionMode === "blind" && phase !== "blind-summary" && blindPlans.length > 0) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
   resize();
   window.addEventListener("resize", resize);
+
+  function markerStyle(): MarkerStyle {
+    return sessionMode === "blind" && phase !== "reveal" && phase !== "blind-summary"
+      ? "blind-marker"
+      : "practice-ghost";
+  }
+
+  function answering(): boolean {
+    return phase === "observe";
+  }
 
   function bindControls(): void {
     const eye = input("#eye");
@@ -150,13 +195,13 @@ export function startTrainingApp(): void {
       render();
     });
     stance.addEventListener("input", () => {
-      if (phase !== "reveal" && view.mode === "address") {
+      if (phase !== "reveal" && phase !== "blind-summary" && view.mode === "address") {
         view = leaveAddressToFree(runtime, view, layout);
       }
       view = {
         ...view,
         stanceDistanceMm: Number(stance.value),
-        mode: phase === "reveal" ? "review" : "free",
+        mode: phase === "reveal" || phase === "blind-summary" ? "review" : "free",
         reviewTopDown: false,
         reviewEye: null,
       };
@@ -171,18 +216,36 @@ export function startTrainingApp(): void {
       render();
     });
 
+    document.querySelector("#mode-practice")?.addEventListener("click", () => {
+      if (sessionMode === "blind" && blindPlans.length > 0 && phase !== "blind-summary") {
+        return;
+      }
+      sessionMode = "practice";
+      resetToSetup();
+    });
+    document.querySelector("#mode-blind")?.addEventListener("click", () => {
+      sessionMode = "blind";
+      resetBlindIdle();
+    });
     document.querySelector("#start-trial")?.addEventListener("click", startTrial);
+    document.querySelector("#start-blind")?.addEventListener("click", startBlindTest);
     document.querySelector("#snap-address")?.addEventListener("click", () => {
-      if (phase !== "observe") {
+      if (!answering()) {
         return;
       }
       view = snapToAddress(runtime, view, layout);
       render();
     });
     document.querySelector("#confirm")?.addEventListener("click", confirmEstimate);
-    document.querySelector("#next-trial")?.addEventListener("click", resetToSetup);
+    document.querySelector("#next-trial")?.addEventListener("click", () => {
+      if (sessionMode === "blind") {
+        resetBlindIdle();
+        return;
+      }
+      resetToSetup();
+    });
     document.querySelector("#review-top")?.addEventListener("click", () => {
-      if (phase !== "reveal") {
+      if (phase !== "reveal" && phase !== "blind-summary") {
         return;
       }
       view = { ...view, mode: "review", reviewTopDown: true, reviewEye: null };
@@ -206,7 +269,7 @@ export function startTrainingApp(): void {
         pointerNdc(event, target),
         runtime.table.ballCenterFromFloorMm,
       );
-      if (phase === "setup" && event.button === 0 && hit) {
+      if (phase === "setup" && sessionMode === "practice" && event.button === 0 && hit) {
         if (near(hit, layout.cue)) {
           dragging = "cue";
         } else if (near(hit, layout.object)) {
@@ -214,8 +277,11 @@ export function startTrainingApp(): void {
         }
       }
       if (!dragging) {
-        if (phase === "observe" && event.button === 0 && evaluateAddress(runtime, view, layout).addressed) {
-          dragging = null;
+        if (
+          answering() &&
+          event.button === 0 &&
+          evaluateAddress(runtime, view, layout).addressed
+        ) {
           if (hit) {
             estimate = hit;
             render();
@@ -247,12 +313,16 @@ export function startTrainingApp(): void {
         return;
       }
       if (dragging === "walk") {
-        if (phase !== "reveal" && view.mode === "address") {
+        if (
+          phase !== "reveal" &&
+          phase !== "blind-summary" &&
+          view.mode === "address"
+        ) {
           view = leaveAddressToFree(runtime, view, layout);
         }
         view = {
           ...view,
-          mode: phase === "reveal" ? "review" : "free",
+          mode: phase === "reveal" || phase === "blind-summary" ? "review" : "free",
           reviewTopDown: false,
           reviewEye: null,
           yawDeg: view.yawDeg + dx * 0.25,
@@ -274,18 +344,22 @@ export function startTrainingApp(): void {
       "wheel",
       (event) => {
         event.preventDefault();
-        if (phase !== "reveal" && view.mode === "address") {
+        if (
+          phase !== "reveal" &&
+          phase !== "blind-summary" &&
+          view.mode === "address"
+        ) {
           view = leaveAddressToFree(runtime, view, layout);
         }
-        const minStance = phase === "reveal" ? 0 : 200;
+        const reviewing = phase === "reveal" || phase === "blind-summary";
         view = {
           ...view,
-          mode: phase === "reveal" ? "review" : "free",
+          mode: reviewing ? "review" : "free",
           reviewTopDown: false,
           reviewEye: null,
           stanceDistanceMm: Math.min(
             900,
-            Math.max(minStance, view.stanceDistanceMm + Math.sign(event.deltaY) * 20),
+            Math.max(reviewing ? 0 : 200, view.stanceDistanceMm + Math.sign(event.deltaY) * 20),
           ),
         };
         render();
@@ -295,7 +369,7 @@ export function startTrainingApp(): void {
   }
 
   function onKeyDown(event: KeyboardEvent): void {
-    if (phase !== "observe" || !estimate) {
+    if (!answering() || !estimate) {
       return;
     }
     if (!evaluateAddress(runtime, view, layout).addressed) {
@@ -314,22 +388,61 @@ export function startTrainingApp(): void {
   }
 
   function startTrial(): void {
+    if (sessionMode !== "practice") {
+      return;
+    }
     const legality = layoutLegality(runtime, layout);
     if (!legality.legal) {
       statusNote = `球位不合法：${legality.issues.map(layoutIssueLabel).join("；")}`;
       render();
       return;
     }
+    beginObserve("自由观察后回到入位，再放置估计点。");
+  }
+
+  function startBlindTest(): void {
+    const accepted = window.confirm(
+      "开始十次盲测后，中途刷新视为本场作废，未完成成绩不会揭晓。是否开始？",
+    );
+    if (!accepted) {
+      return;
+    }
+    try {
+      blindSeed = Date.now() % 100000;
+      blindPlans = drawBlindSet(runtime, blindSeed);
+      blindRecords = [];
+      blindIndex = 0;
+      blindSummary = null;
+      persistNote = "";
+      sessionMode = "blind";
+      loadBlindTrial(0);
+    } catch (error) {
+      statusNote =
+        error instanceof BlindSetError
+          ? "盲测抽题失败：达到重抽上限。"
+          : "盲测抽题失败。";
+      render();
+    }
+  }
+
+  function loadBlindTrial(index: number): void {
+    const plan = blindPlans[index];
+    layout = { ...plan.layout, cue: { ...plan.layout.cue }, object: { ...plan.layout.object } };
+    beginObserve(`第 ${index + 1} / 10 题。全部完成前不显示答案。`);
+  }
+
+  function beginObserve(note: string): void {
     phase = "observe";
     estimate = null;
     confirmEyeHeightMm = null;
+    trialStartedAt = Date.now();
     view = defaultTrainingView(runtime);
-    statusNote = "自由观察后回到入位，再放置估计点。";
+    statusNote = note;
     render();
   }
 
   function confirmEstimate(): void {
-    if (phase !== "observe" || !estimate) {
+    if (!answering() || !estimate) {
       return;
     }
     if (!evaluateAddress(runtime, view, layout).addressed) {
@@ -337,6 +450,28 @@ export function startTrainingApp(): void {
     }
     const eye = currentEyePosition(runtime, view, layout);
     confirmEyeHeightMm = eye.z;
+    if (sessionMode === "blind") {
+      const plan = blindPlans[blindIndex];
+      blindRecords.push(
+        scoreBlindTrial(runtime, plan, estimate, {
+          elapsedMs: Date.now() - trialStartedAt,
+          addressEyeHeightMm: eye.z,
+          addressEye: eye,
+        }),
+      );
+      if (blindRecords.length < 10) {
+        blindIndex += 1;
+        loadBlindTrial(blindIndex);
+        return;
+      }
+      blindSummary = summarizeBlindTest(blindRecords);
+      phase = "blind-summary";
+      estimate = blindRecords[9].estimate;
+      view = { ...view, mode: "review", reviewTopDown: false, reviewEye: eye };
+      statusNote = "十次盲测已完成。成绩含鼠标和方向键操作误差。";
+      render();
+      return;
+    }
     phase = "reveal";
     view = {
       ...view,
@@ -349,15 +484,56 @@ export function startTrainingApp(): void {
   }
 
   function resetToSetup(): void {
+    sessionMode = "practice";
     phase = "setup";
     estimate = null;
     confirmEyeHeightMm = null;
     view = defaultTrainingView(runtime);
     statusNote = "先布置球位，确认合法后再开始作答。";
+    persistNote = "";
+    renderPockets();
+    render();
+  }
+
+  function resetBlindIdle(): void {
+    sessionMode = "blind";
+    phase = "setup";
+    blindPlans = [];
+    blindRecords = [];
+    blindSummary = null;
+    estimate = null;
+    view = defaultTrainingView(runtime);
+    statusNote = "十次盲测开始前会提示：中途刷新视为本场作废。";
+    render();
+  }
+
+  function reviewBlindTrial(index: number): void {
+    const record = blindRecords[index];
+    if (!record || (phase !== "blind-summary" && phase !== "reveal")) {
+      return;
+    }
+    layout = {
+      ...record.layout,
+      cue: { ...record.layout.cue },
+      object: { ...record.layout.object },
+    };
+    estimate = { ...record.estimate };
+    confirmEyeHeightMm = record.addressEyeHeightMm;
+    phase = "reveal";
+    view = {
+      ...defaultTrainingView(runtime),
+      mode: "review",
+      reviewEye: record.addressEye,
+      eyeHeightMm: record.addressEyeHeightMm,
+    };
+    statusNote = `正在回看第 ${index + 1} 题。`;
     render();
   }
 
   function drawBand(band: "near" | "mid" | "far"): void {
+    if (sessionMode !== "practice" || phase !== "setup") {
+      return;
+    }
     try {
       const drawn = drawBandLayout(runtime, band, drawSeed);
       drawSeed += 1;
@@ -385,7 +561,7 @@ export function startTrainingApp(): void {
     ).join("");
     host.querySelectorAll("button").forEach((button) => {
       button.addEventListener("click", () => {
-        if (phase !== "setup") {
+        if (phase !== "setup" || sessionMode !== "practice") {
           return;
         }
         layout = {
@@ -409,6 +585,9 @@ export function startTrainingApp(): void {
     ).join("");
     host.querySelectorAll("button").forEach((button) => {
       button.addEventListener("click", () => {
+        if (sessionMode !== "practice") {
+          return;
+        }
         const preset = PRESET_LAYOUTS.find(
           (item) => item.id === button.getAttribute("data-preset"),
         );
@@ -439,7 +618,7 @@ export function startTrainingApp(): void {
     ]);
     tableScene.setGhostVisible(false);
     const truth = layoutTruth(runtime, layout, layout.distanceBand);
-    const visibility = sceneVisibility(phase, Boolean(estimate), "practice-ghost");
+    const visibility = sceneVisibility(phase, Boolean(estimate), markerStyle());
     overlays.update(
       {
         estimate,
@@ -461,8 +640,9 @@ export function startTrainingApp(): void {
 
   function updateHud(): void {
     const address = evaluateAddress(runtime, view, layout);
-    const canPlace = phase === "observe" && address.addressed;
+    const canPlace = answering() && address.addressed;
     const legality = layoutLegality(runtime, layout);
+    const reviewing = phase === "reveal" || phase === "blind-summary";
     setText("#eye-value", `${view.eyeHeightMm} mm`);
     setText("#stance-value", `${view.stanceDistanceMm} mm`);
     const pitch = document.querySelector<HTMLInputElement>("#pitch");
@@ -476,43 +656,43 @@ export function startTrainingApp(): void {
       place.classList.toggle("ready", canPlace);
     }
     setText("#status", statusText(address.addressed, legality.legal, legality.issues));
-    const confirm = document.querySelector<HTMLButtonElement>("#confirm");
-    if (confirm) {
-      confirm.disabled = !(canPlace && estimate);
-    }
-    const start = document.querySelector<HTMLButtonElement>("#start-trial");
-    if (start) {
-      start.disabled = phase !== "setup" || !legality.legal;
-    }
-    const snap = document.querySelector<HTMLButtonElement>("#snap-address");
-    if (snap) {
-      snap.disabled = phase !== "observe";
-    }
-    const reviewTop = document.querySelector<HTMLButtonElement>("#review-top");
-    if (reviewTop) {
-      reviewTop.disabled = phase !== "reveal";
-    }
-    const next = document.querySelector<HTMLButtonElement>("#next-trial");
-    if (next) {
-      next.disabled = phase !== "reveal";
-    }
+    toggleDisabled("#confirm", !(canPlace && estimate));
+    toggleDisabled("#start-trial", sessionMode !== "practice" || phase !== "setup" || !legality.legal);
+    toggleDisabled("#start-blind", !(sessionMode === "blind" && phase === "setup"));
+    toggleDisabled("#snap-address", !answering());
+    toggleDisabled("#review-top", !reviewing);
+    toggleDisabled("#next-trial", sessionMode === "practice" ? phase !== "reveal" : phase !== "blind-summary" && phase !== "reveal");
+    toggleDisabled("#draw-near", sessionMode !== "practice" || phase !== "setup");
+    toggleDisabled("#draw-mid", sessionMode !== "practice" || phase !== "setup");
+    toggleDisabled("#draw-far", sessionMode !== "practice" || phase !== "setup");
+    document.querySelector("#mode-practice")?.classList.toggle("active", sessionMode === "practice");
+    document.querySelector("#mode-blind")?.classList.toggle("active", sessionMode === "blind");
+    const setupVisible = sessionMode === "practice";
+    setHidden("#setup-actions", !setupVisible);
+    setHidden("#pockets", !setupVisible);
+    setHidden("#presets", !setupVisible);
     renderErrors();
+    renderSummary();
     const meta = document.querySelector("#meta");
     if (meta) {
       const lines = [
+        `mode: ${sessionMode}`,
         `phase: ${phase}`,
         `layout: ${layout.id} / ${layout.pocketId}`,
         `eye height: ${view.eyeHeightMm} mm`,
         `addressed: ${address.addressed ? "yes" : "no"}`,
       ];
-      if (phase === "setup") {
+      if (sessionMode === "blind" && phase !== "blind-summary" && phase !== "reveal") {
+        lines.push(`trial: ${Math.min(blindIndex + 1, 10)} / 10`);
+      }
+      if (phase === "setup" && sessionMode === "practice") {
         lines.push(
           legality.legal
             ? "layout legal"
             : `layout illegal: ${legality.issues.map(layoutIssueLabel).join(", ")}`,
         );
       }
-      if (phase === "reveal" && estimate) {
+      if ((phase === "reveal" || phase === "blind-summary") && estimate) {
         const truth = layoutTruth(runtime, layout, layout.distanceBand);
         if (truth) {
           lines.push(
@@ -520,6 +700,9 @@ export function startTrainingApp(): void {
             `ghost: (${truth.ghost.x.toFixed(1)}, ${truth.ghost.y.toFixed(1)})`,
           );
         }
+      }
+      if (persistNote) {
+        lines.push(persistNote);
       }
       meta.textContent = lines.join("\n");
     }
@@ -530,7 +713,7 @@ export function startTrainingApp(): void {
     if (!host) {
       return;
     }
-    const visibility = sceneVisibility(phase, Boolean(estimate), "practice-ghost");
+    const visibility = sceneVisibility(phase, Boolean(estimate), markerStyle());
     if (!visibility.showErrors || !estimate) {
       host.innerHTML = "";
       return;
@@ -570,17 +753,57 @@ export function startTrainingApp(): void {
     `;
   }
 
+  function renderSummary(): void {
+    const host = document.querySelector("#summary");
+    if (!host) {
+      return;
+    }
+    if (!blindSummary || (phase !== "blind-summary" && phase !== "reveal") || sessionMode !== "blind") {
+      host.innerHTML = "";
+      return;
+    }
+    const summary = blindSummary;
+    host.innerHTML = `
+      <p>主阈值 10 mm 达标率：${(summary.accuracy10 * 100).toFixed(1)}%（${summary.within10Count}/10）</p>
+      <p>5 mm 达标率：${(summary.accuracy5 * 100).toFixed(1)}%（${summary.within5Count}/10）</p>
+      <p>15 mm 达标率：${(summary.accuracy15 * 100).toFixed(1)}%（${summary.within15Count}/10）</p>
+      <p>位置误差平均绝对 / 有符号均值 / 标准差：${summary.position.meanAbs.toFixed(2)} / ${summary.position.signedMean.toFixed(2)} / ${summary.position.std.toFixed(2)} mm</p>
+      <p>径向误差平均绝对 / 有符号均值 / 标准差：${summary.radial.meanAbs.toFixed(2)} / ${summary.radial.signedMean.toFixed(2)} / ${summary.radial.std.toFixed(2)} mm</p>
+      <p>切向误差平均绝对 / 有符号均值 / 标准差：${summary.tangential.meanAbs.toFixed(2)} / ${summary.tangential.signedMean.toFixed(2)} / ${summary.tangential.std.toFixed(2)} mm</p>
+      <p>近台 / 中台 / 远台 10 mm 达标：${summary.byBand.near.within10Count}/${summary.byBand.near.count}，${summary.byBand.mid.within10Count}/${summary.byBand.mid.count}，${summary.byBand.far.within10Count}/${summary.byBand.far.count}</p>
+      <p>左切 / 右切 10 mm 达标：${summary.bySide.left.within10Count}/${summary.bySide.left.count}，${summary.bySide.right.within10Count}/${summary.bySide.right.count}</p>
+      <p>方向角有效题数：${summary.directionDefinedCount}；瞄准方向有效题数：${summary.aimDirectionDefinedCount}</p>
+      <p>单场分组结果只作参考。成绩含操作误差。</p>
+      <div class="trial-review">
+        ${blindRecords
+          .map(
+            (record, index) =>
+              `<button type="button" data-review="${index}">第${index + 1}题 ${record.positionErrorMm.toFixed(1)} mm</button>`,
+          )
+          .join("")}
+      </div>
+    `;
+    host.querySelectorAll("button").forEach((button) => {
+      button.addEventListener("click", () => {
+        reviewBlindTrial(Number(button.getAttribute("data-review")));
+      });
+    });
+  }
+
   function statusText(
     addressed: boolean,
     legal: boolean,
     issues: ReturnType<typeof layoutLegality>["issues"],
   ): string {
     if (phase === "setup") {
+      if (sessionMode === "blind") {
+        return statusNote;
+      }
       return legal
         ? statusNote
         : `球位不合法：${issues.map(layoutIssueLabel).join("；")}`;
     }
-    if (phase === "reveal") {
+    if (phase === "reveal" || phase === "blind-summary") {
       return statusNote;
     }
     if (addressed) {
@@ -588,7 +811,7 @@ export function startTrainingApp(): void {
         ? "已放置估计点，可用方向键微调后确认。"
         : "已入位，请放置估计点。";
     }
-    return "自由观察。未入位时不能放置，请先回到入位。";
+    return statusNote || "自由观察。未入位时不能放置，请先回到入位。";
   }
 
   function resize(): void {
@@ -613,6 +836,20 @@ export function startTrainingApp(): void {
     const element = document.querySelector(selector);
     if (element) {
       element.textContent = value;
+    }
+  }
+
+  function toggleDisabled(selector: string, disabled: boolean): void {
+    const element = document.querySelector<HTMLButtonElement>(selector);
+    if (element) {
+      element.disabled = disabled;
+    }
+  }
+
+  function setHidden(selector: string, hidden: boolean): void {
+    const element = document.querySelector<HTMLElement>(selector);
+    if (element) {
+      element.hidden = hidden;
     }
   }
 
