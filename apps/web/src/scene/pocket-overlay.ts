@@ -6,28 +6,28 @@ import {
   type Vec2,
 } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
-import { collectRenderedCushionNose } from "./pocket-mesh";
 
 export type OverlayFocus = "corner" | "side";
 
 export function createPocketDebugOverlay(
   runtime: RuntimeConfig,
   focus: OverlayFocus = "corner",
+  renderNosePaths: Vec2[][] = [],
 ): THREE.Group {
   const root = new THREE.Group();
   root.name = "pocket-debug-overlay";
   const z = runtime.table.clothFromFloorMm + 18;
   const profile = pocketProfileById(focus === "corner" ? "top-right" : "top-side", runtime.table);
-  const renderNose = collectRenderedCushionNose(runtime).filter((point) =>
-    nearPocket(point, profile),
-  );
 
   root.add(polyline(profile.jawContour, z, "#4de2ff"));
   root.add(polyline(profile.slateContour, z + 1, "#ff4fd8"));
   root.add(polyline(profile.leatherContour, z + 2, "#f0d48a"));
-  root.add(polyline(profile.renderNoseContour, z + 3, "#ffffff"));
-  if (renderNose.length > 1) {
-    root.add(polyline(renderNose, z + 3.5, "#9dffb0"));
+  root.add(polyline(profile.netMouthContour, z + 2.5, "#9ad0ff"));
+  for (const path of renderNosePaths) {
+    const local = splitNosePath(path, profile);
+    for (const segment of local) {
+      root.add(polyline(segment, z + 3.5, "#9dffb0"));
+    }
   }
 
   for (const segment of cushionSegments(runtime.table)) {
@@ -81,6 +81,25 @@ function nearPocket(point: Vec2, profile: PocketProfile): boolean {
   return (
     Math.hypot(point.x - profile.openingCenter.x, point.y - profile.openingCenter.y) < 180
   );
+}
+
+function splitNosePath(path: Vec2[], profile: PocketProfile): Vec2[][] {
+  const segments: Vec2[][] = [];
+  let current: Vec2[] = [];
+  for (const point of path) {
+    if (nearPocket(point, profile)) {
+      current.push(point);
+      continue;
+    }
+    if (current.length > 1) {
+      segments.push(current);
+    }
+    current = [];
+  }
+  if (current.length > 1) {
+    segments.push(current);
+  }
+  return segments;
 }
 
 function polyline(points: Vec2[], z: number, color: string): THREE.Line {

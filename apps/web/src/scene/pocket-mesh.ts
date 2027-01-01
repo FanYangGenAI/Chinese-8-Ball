@@ -3,8 +3,6 @@ import {
   cushionLoftOffset,
   pocketProfileById,
   quarterCushionNosePaths,
-  sampleCushionLoftSections,
-  sweepJawsForProfile,
   type PocketProfile,
   type RuntimeConfig,
   type Vec2,
@@ -62,6 +60,7 @@ export function createQuarterPocketTable(
       runtime.table,
     );
     mesh.name = "cushion-sweep";
+    mesh.userData.profileStride = cushionProfile.length;
     root.add(mesh);
   }
   const woodShape = quarterWoodShape(runtime, railX, railY, corner, side, xMin);
@@ -70,25 +69,130 @@ export function createQuarterPocketTable(
   root.add(createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(corner)));
   root.add(createLeatherWall(corner, clothZ, railHeight, materials.leather));
   root.add(createLeatherWall(side, clothZ, railHeight, materials.leather));
-  root.add(createPocketNet(corner, clothZ, materials.net));
-  root.add(createPocketNet(side, clothZ, materials.net));
+  const cornerNet = createPocketNet(corner, clothZ, materials.net);
+  cornerNet.name = "pocket-net";
+  const sideNet = createPocketNet(side, clothZ, materials.net);
+  sideNet.name = "pocket-net";
+  root.add(cornerNet);
+  root.add(sideNet);
   root.add(createContactShade(corner, clothZ));
   root.add(createContactShade(side, clothZ));
+  assertQuarterMeshIntegrity(root);
   return root;
 }
 
-export function collectRenderedCushionNose(runtime: RuntimeConfig): Vec2[] {
-  const side = pocketProfileById("top-side", runtime.table);
-  const xMin = side.slateContour[side.slateContour.length - 1].x - 140;
-  const jaws = [
-    ...sweepJawsForProfile(pocketProfileById("top-right", runtime.table)),
-    ...sweepJawsForProfile(side),
-  ];
-  return quarterCushionNosePaths(runtime.table, xMin).flatMap((rail) =>
-    sampleCushionLoftSections(rail.path, rail.outward, runtime.table, jaws).map(
-      (section) => section.nose,
-    ),
-  );
+export function extractCushionNosePaths(root: THREE.Object3D): Vec2[][] {
+  const paths: Vec2[][] = [];
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh) || node.name !== "cushion-sweep") {
+      return;
+    }
+    const stride = Number(node.userData.profileStride);
+    const position = node.geometry.getAttribute("position");
+    if (!stride || !position) {
+      return;
+    }
+    const path: Vec2[] = [];
+    for (let i = 0; i < position.count; i += stride) {
+      path.push({ x: position.getX(i), y: position.getY(i) });
+    }
+    if (path.length > 1) {
+      paths.push(path);
+    }
+  });
+  return paths;
+}
+
+export function extractedJawNosesMatchContour(
+  paths: Vec2[][],
+  profile: PocketProfile,
+  toleranceMm = 0.8,
+): { checked: number; unmatched: number } {
+  let checked = 0;
+  let unmatched = 0;
+  for (const path of paths) {
+    for (const point of path) {
+      const nearJaw = profile.jawArcs.some((arc) =>
+        arc.some((candidate) => Math.hypot(candidate.x - point.x, candidate.y - point.y) <= 8),
+      );
+      if (!nearJaw) {
+        continue;
+      }
+      checked += 1;
+      const onContour = profile.jawContour.some(
+        (candidate) => Math.hypot(candidate.x - point.x, candidate.y - point.y) <= toleranceMm,
+      );
+      if (!onContour) {
+        unmatched += 1;
+      }
+    }
+  }
+  return { checked, unmatched };
+}
+
+export function inspectMeshIntegrity(geometry: THREE.BufferGeometry): {
+  degenerateTriangles: number;
+  invalidNormals: number;
+  nonFiniteVertices: number;
+} {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const index = geometry.getIndex();
+  let degenerateTriangles = 0;
+  let invalidNormals = 0;
+  let nonFiniteVertices = 0;
+  for (let i = 0; i < position.count; i += 1) {
+    if (![position.getX(i), position.getY(i), position.getZ(i)].every(Number.isFinite)) {
+      nonFiniteVertices += 1;
+    }
+  }
+  if (normal) {
+    for (let i = 0; i < normal.count; i += 1) {
+      const length = Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i));
+      if (!Number.isFinite(length) || length < 0.5) {
+        invalidNormals += 1;
+      }
+    }
+  } else {
+    invalidNormals = position.count;
+  }
+  const triangleCount = index ? index.count / 3 : position.count / 3;
+  for (let t = 0; t < triangleCount; t += 1) {
+    const ia = index ? index.getX(t * 3) : t * 3;
+    const ib = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+    const ic = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+    const abx = position.getX(ib) - position.getX(ia);
+    const aby = position.getY(ib) - position.getY(ia);
+    const abz = position.getZ(ib) - position.getZ(ia);
+    const acx = position.getX(ic) - position.getX(ia);
+    const acy = position.getY(ic) - position.getY(ia);
+    const acz = position.getZ(ic) - position.getZ(ia);
+    const area = Math.hypot(
+      aby * acz - abz * acy,
+      abz * acx - abx * acz,
+      abx * acy - aby * acx,
+    ) * 0.5;
+    if (area < 1e-4) {
+      degenerateTriangles += 1;
+    }
+  }
+  return { degenerateTriangles, invalidNormals, nonFiniteVertices };
+}
+
+function assertQuarterMeshIntegrity(root: THREE.Object3D): void {
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) {
+      return;
+    }
+    const report = inspectMeshIntegrity(node.geometry);
+    if (
+      report.degenerateTriangles > 0 ||
+      report.invalidNormals > 0 ||
+      report.nonFiniteVertices > 0
+    ) {
+      console.warn("mesh integrity", node.name || node.type, report);
+    }
+  });
 }
 
 function createCutBed(
@@ -328,10 +432,7 @@ function createPocketNet(
   clothZ: number,
   material: THREE.Material,
 ): THREE.Mesh {
-  const top = profile.slateContour.map((point) => ({
-    x: point.x - profile.inwardNormal.x * 2.4,
-    y: point.y - profile.inwardNormal.y * 2.4,
-  }));
+  const mouth = profile.netMouthContour;
   const hang = {
     x: profile.openingCenter.x - profile.inwardNormal.x * 22,
     y: profile.openingCenter.y - profile.inwardNormal.y * 22,
@@ -339,24 +440,26 @@ function createPocketNet(
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const rings = 7;
-  const topZ = clothZ - 3;
+  const rings = 9;
+  const slateBottomZ = clothZ - CLOTH_WRAP_MM;
+  const leatherBottomZ = clothZ - 2;
   const bottomZ = clothZ - 118;
   for (let ring = 0; ring <= rings; ring += 1) {
     const t = ring / rings;
-    const z = topZ + (bottomZ - topZ) * t;
-    const shrink = 1 - t * 0.48;
-    for (let i = 0; i < top.length; i += 1) {
-      const point = top[i];
+    const shrink = 1 - t * 0.26;
+    for (let i = 0; i < mouth.length; i += 1) {
+      const point = mouth[i];
+      const topZ = netMouthTopZ(point, profile, slateBottomZ, leatherBottomZ);
+      const z = topZ + (bottomZ - topZ) * t;
       positions.push(
         hang.x + (point.x - hang.x) * shrink,
         hang.y + (point.y - hang.y) * shrink,
         z,
       );
-      uvs.push(i / Math.max(top.length - 1, 1), t);
+      uvs.push(i / Math.max(mouth.length - 1, 1), t);
     }
   }
-  const stride = top.length;
+  const stride = mouth.length;
   for (let ring = 0; ring < rings; ring += 1) {
     for (let i = 0; i < stride - 1; i += 1) {
       addQuad(
@@ -367,6 +470,13 @@ function createPocketNet(
         (ring + 1) * stride + i,
       );
     }
+  }
+  const bottomCenter = positions.length / 3;
+  positions.push(hang.x, hang.y, bottomZ + 6);
+  uvs.push(0.5, 1);
+  const bottomRing = rings * stride;
+  for (let i = 0; i < stride - 1; i += 1) {
+    indices.push(bottomRing + i, bottomRing + i + 1, bottomCenter);
   }
   const mesh = meshFrom(positions, indices, uvs, material);
   mesh.castShadow = true;
@@ -442,8 +552,8 @@ function sweepProfile(
       addQuad(indices, i * stride + j, (i + 1) * stride + j, (i + 1) * stride + next, i * stride + next);
     }
   }
-  capSweep(indices, 0, stride, true);
-  capSweep(indices, (path.length - 1) * stride, stride, false);
+  capSweep(positions, indices, 0, profile, true);
+  capSweep(positions, indices, (path.length - 1) * stride, profile, false);
   const mesh = meshFrom(positions, indices, uvs, material);
   mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
@@ -451,18 +561,70 @@ function sweepProfile(
 }
 
 function capSweep(
+  positions: number[],
   indices: number[],
   start: number,
-  stride: number,
+  profile: ProfilePoint[],
   reverse: boolean,
 ): void {
-  for (let j = 1; j < stride - 1; j += 1) {
+  const contour = profile.map((point) => new THREE.Vector2(point.u, point.v));
+  const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+  for (const face of faces) {
+    const ia = start + face[0];
+    const ib = start + face[1];
+    const ic = start + face[2];
+    if (triangleArea(positions, ia, ib, ic) < 1e-3) {
+      continue;
+    }
     if (reverse) {
-      indices.push(start, start + j + 1, start + j);
+      indices.push(ia, ic, ib);
     } else {
-      indices.push(start, start + j, start + j + 1);
+      indices.push(ia, ib, ic);
     }
   }
+}
+
+function triangleArea(
+  positions: number[],
+  ia: number,
+  ib: number,
+  ic: number,
+): number {
+  const ax = positions[ia * 3];
+  const ay = positions[ia * 3 + 1];
+  const az = positions[ia * 3 + 2];
+  const bx = positions[ib * 3];
+  const by = positions[ib * 3 + 1];
+  const bz = positions[ib * 3 + 2];
+  const cx = positions[ic * 3];
+  const cy = positions[ic * 3 + 1];
+  const cz = positions[ic * 3 + 2];
+  return (
+    Math.hypot(
+      (by - ay) * (cz - az) - (bz - az) * (cy - ay),
+      (bz - az) * (cx - ax) - (bx - ax) * (cz - az),
+      (bx - ax) * (cy - ay) - (by - ay) * (cx - ax),
+    ) * 0.5
+  );
+}
+
+function netMouthTopZ(
+  point: Vec2,
+  profile: PocketProfile,
+  slateBottomZ: number,
+  leatherBottomZ: number,
+): number {
+  const slateDistance = nearestContourDistance(point, profile.slateContour);
+  const leatherDistance = nearestContourDistance(point, profile.leatherContour);
+  return slateDistance <= leatherDistance ? slateBottomZ : leatherBottomZ;
+}
+
+function nearestContourDistance(point: Vec2, contour: readonly Vec2[]): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (const candidate of contour) {
+    best = Math.min(best, Math.hypot(point.x - candidate.x, point.y - candidate.y));
+  }
+  return best;
 }
 
 function sampleCushionProfile(railHeight: number): ProfilePoint[] {

@@ -119,6 +119,47 @@ describe("shared pocket profiles", () => {
     expect(corner.leatherContour[0]).not.toEqual(corner.slateContour[0]);
   });
 
+  it("keeps the corner leather curve on its lips with rail tangents", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const railY = DEFAULT_TABLE.halfWidthMm + CUSHION_DEPTH_MM;
+    const railX = DEFAULT_TABLE.halfLengthMm + CUSHION_DEPTH_MM;
+    const start = corner.leatherContour[0];
+    const next = corner.leatherContour[1];
+    const prev = corner.leatherContour[corner.leatherContour.length - 2];
+    const end = corner.leatherContour[corner.leatherContour.length - 1];
+    expectClose(start.x, railX);
+    expectClose(end.y, railY);
+    const startStep = Math.hypot(next.x - start.x, next.y - start.y);
+    const endStep = Math.hypot(end.x - prev.x, end.y - prev.y);
+    expect(startStep).toBeLessThan(16);
+    expect(endStep).toBeLessThan(16);
+    const startTangent = { x: next.x - start.x, y: next.y - start.y };
+    const endTangent = { x: end.x - prev.x, y: end.y - prev.y };
+    expect(Math.abs(startTangent.x) / Math.hypot(startTangent.x, startTangent.y)).toBeLessThan(0.2);
+    expect(Math.abs(endTangent.y) / Math.hypot(endTangent.x, endTangent.y)).toBeLessThan(0.2);
+  });
+
+  it("closes the net mouth with slate, leather, and side transitions", () => {
+    for (const id of ["top-right", "top-side"] as const) {
+      const profile = pocketProfileById(id, DEFAULT_TABLE);
+      const mouth = profile.netMouthContour;
+      expect(mouth.length).toBeGreaterThan(
+        profile.slateContour.length + profile.leatherContour.length + 8,
+      );
+      let maxStep = 0;
+      for (let i = 1; i < mouth.length; i += 1) {
+        maxStep = Math.max(
+          maxStep,
+          Math.hypot(mouth[i].x - mouth[i - 1].x, mouth[i].y - mouth[i - 1].y),
+        );
+      }
+      expect(maxStep).toBeLessThan(16);
+      expectVecClose(mouth[0], mouth[mouth.length - 1]);
+      expect(mouth.some((point) => profile.slateContour.some((slate) => Math.hypot(slate.x - point.x, slate.y - point.y) < 0.05))).toBe(true);
+      expect(mouth.some((point) => profile.leatherContour.some((leather) => Math.hypot(leather.x - point.x, leather.y - point.y) < 0.05))).toBe(true);
+    }
+  });
+
   it("keeps leather lips on the 46 mm cushion-back line", () => {
     const corner = pocketProfileById("top-right", DEFAULT_TABLE);
     const side = pocketProfileById("top-side", DEFAULT_TABLE);

@@ -1,7 +1,11 @@
-import { type RuntimeConfig } from "@chinese-8-ball/geometry";
+import { pocketProfileById, type RuntimeConfig } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
 import { createTableMaterials, type TableMaterials } from "./materials";
 import { createJoyFurniture } from "./joy-furniture";
+import {
+  extractCushionNosePaths,
+  extractedJawNosesMatchContour,
+} from "./pocket-mesh";
 import { createPocketDebugOverlay, type OverlayFocus } from "./pocket-overlay";
 
 export type BallPose = {
@@ -52,6 +56,7 @@ export function createTableScene(
   scene.add(root);
   let overlayFocus: OverlayFocus = "corner";
   let currentRuntime = runtime;
+  let furniture = new THREE.Group();
   let overlay = createPocketDebugOverlay(currentRuntime, overlayFocus);
   overlay.visible = false;
   scene.add(overlay);
@@ -68,9 +73,20 @@ export function createTableScene(
     currentRuntime = next;
     clothHeightMm = next.table.clothFromFloorMm;
     ballCenterZMm = next.table.ballCenterFromFloorMm;
-    root.add(createJoyFurniture(next));
+    furniture = createJoyFurniture(next);
+    root.add(furniture);
+    const nosePaths = extractCushionNosePaths(furniture);
+    for (const pocketId of ["top-right", "top-side"] as const) {
+      const report = extractedJawNosesMatchContour(
+        nosePaths,
+        pocketProfileById(pocketId, next.table),
+      );
+      if (report.unmatched > 0) {
+        console.warn("extracted jaw nose mismatch", pocketId, report);
+      }
+    }
     scene.remove(overlay);
-    overlay = createPocketDebugOverlay(next, overlayFocus);
+    overlay = createPocketDebugOverlay(next, overlayFocus, nosePaths);
     overlay.visible = false;
     scene.add(overlay);
     for (const mesh of ballMeshes.values()) {
@@ -114,7 +130,11 @@ export function createTableScene(
       if (focus !== overlayFocus) {
         overlayFocus = focus;
         scene.remove(overlay);
-        overlay = createPocketDebugOverlay(currentRuntime, overlayFocus);
+        overlay = createPocketDebugOverlay(
+          currentRuntime,
+          overlayFocus,
+          extractCushionNosePaths(furniture),
+        );
         scene.add(overlay);
       }
       overlay.visible = visible;

@@ -139,15 +139,24 @@ function standPointOnRail(
   const tx =
     Math.abs(dirX) < 1e-6
       ? Number.POSITIVE_INFINITY
-      : runtime.table.halfLengthMm / Math.abs(dirX);
+      : runtime.table.outerLengthMm / 2 / Math.abs(dirX);
   const ty =
     Math.abs(dirY) < 1e-6
       ? Number.POSITIVE_INFINITY
-      : runtime.table.halfWidthMm / Math.abs(dirY);
-  const t = Math.min(tx, ty);
+      : runtime.table.outerWidthMm / 2 / Math.abs(dirY);
+  const halfLength = runtime.table.outerLengthMm / 2;
+  const halfWidth = runtime.table.outerWidthMm / 2;
+  if (tx <= ty) {
+    const signX = dirX >= 0 ? 1 : -1;
+    return {
+      x: signX * (halfLength + distanceMm),
+      y: dirY * tx,
+    };
+  }
+  const signY = dirY >= 0 ? 1 : -1;
   return {
-    x: dirX * t + dirX * distanceMm,
-    y: dirY * t + dirY * distanceMm,
+    x: dirX * ty,
+    y: signY * (halfWidth + distanceMm),
   };
 }
 

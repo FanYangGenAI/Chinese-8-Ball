@@ -101,6 +101,7 @@ export {
   CUSHION_DEPTH_MM,
   isCenterSupportedBySlate,
   jawClearWidthMm,
+  pocketNetMouth,
   pocketProfileById,
   pocketProfiles,
   renderNoseMatchesJawContour,

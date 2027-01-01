@@ -57,6 +57,8 @@ let inspect:
   | "side-ball"
   | "corner-stance"
   | "side-stance"
+  | "corner-cue-stance"
+  | "side-cue-stance"
   | "overlay-corner"
   | "overlay-side"
   | null = "corner-top";
@@ -290,6 +292,8 @@ function renderInspect(): void {
     { id: "side-ball", label: "中袋标准球" },
     { id: "corner-stance", label: "角袋站位带球" },
     { id: "side-stance", label: "中袋站位带球" },
+    { id: "corner-cue-stance", label: "角袋母球侧站位" },
+    { id: "side-cue-stance", label: "中袋母球侧站位" },
     { id: "overlay-corner", label: "角袋正交核对" },
     { id: "overlay-side", label: "中袋正交核对" },
   ];
@@ -413,11 +417,26 @@ function inspectStanceLayout(): {
       },
     };
   }
-  if (inspect === "side-stance") {
+  if (inspect === "side-stance" || inspect === "side-cue-stance") {
     return {
       pocketId: "top-side",
       object: { x: 0, y: 470 },
       cue: { x: 0, y: 250 },
+    };
+  }
+  if (inspect === "corner-cue-stance") {
+    const pocket = pocketProfileById("top-right", runtime.table);
+    const object = {
+      x: pocket.openingCenter.x + pocket.inwardNormal.x * 140,
+      y: pocket.openingCenter.y + pocket.inwardNormal.y * 140,
+    };
+    return {
+      pocketId: "top-right",
+      object,
+      cue: {
+        x: object.x + pocket.inwardNormal.x * 220,
+        y: object.y + pocket.inwardNormal.y * 220,
+      },
     };
   }
   return null;
@@ -431,10 +450,19 @@ function render(): void {
   if (overlayFocus) {
     applyOverlayCamera(overlayCamera, runtime, overlayFocus);
   } else if (stanceLayout) {
+    const cueSide = inspect === "corner-cue-stance" || inspect === "side-cue-stance";
+    const pocket = pocketProfileById(stanceLayout.pocketId, runtime.table);
     const stanceView = {
       ...view,
       mode: "natural" as const,
-      yawDeg: (Math.atan2(stanceLayout.object.y, stanceLayout.object.x) * 180) / Math.PI,
+      yawDeg: cueSide
+        ? (Math.atan2(
+            stanceLayout.cue.y - pocket.openingCenter.y,
+            stanceLayout.cue.x - pocket.openingCenter.x,
+          ) *
+            180) /
+          Math.PI
+        : (Math.atan2(stanceLayout.object.y, stanceLayout.object.x) * 180) / Math.PI,
     };
     const pose = observationPose(runtime, stanceView, stanceLayout);
     camera.up.set(pose.up.x, pose.up.y, pose.up.z);
@@ -442,7 +470,11 @@ function render(): void {
     camera.near = 20;
     camera.far = 20000;
     camera.position.set(pose.eye.x, pose.eye.y, pose.eye.z);
-    camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+    camera.lookAt(
+      cueSide ? pocket.openingCenter.x : pose.target.x,
+      cueSide ? pocket.openingCenter.y : pose.target.y,
+      cueSide ? runtime.table.clothFromFloorMm + 8 : pose.target.z,
+    );
     camera.updateProjectionMatrix();
   } else if (inspect) {
     applyInspectCamera(camera, runtime, inspect);
@@ -547,6 +579,9 @@ function updateHud(): void {
       `table: ${runtime.table.lengthMm} x ${runtime.table.widthMm} mm`,
       `cloth/ball z: ${runtime.table.clothFromFloorMm.toFixed(1)} / ${runtime.table.ballCenterFromFloorMm.toFixed(3)} mm`,
       `eye/stance/fov: ${view.eyeHeightMm} / ${view.stanceDistanceMm} / ${view.fovDeg}`,
+      inspect?.endsWith("stance")
+        ? `camera eye: ${camera.position.x.toFixed(1)}, ${camera.position.y.toFixed(1)}, ${camera.position.z.toFixed(1)}`
+        : `outer rail: ${runtime.table.outerLengthMm} x ${runtime.table.outerWidthMm} mm`,
       `viewing distance: ${runtime.display.viewingDistanceMm} mm`,
       `pockets: ${runtime.pockets.map((pocket) => `${pocket.id}(${pocket.aimPoint.x.toFixed(1)},${pocket.aimPoint.y.toFixed(1)})`).join(" ")}`,
       `nominal/clear: corner ${pocketProfileById("top-right", runtime.table).mouthWidthMm}/${pocketProfileById("top-right", runtime.table).narrowestClearWidthMm.toFixed(3)} mm, side ${pocketProfileById("top-side", runtime.table).mouthWidthMm}/${pocketProfileById("top-side", runtime.table).narrowestClearWidthMm.toFixed(3)} mm`,

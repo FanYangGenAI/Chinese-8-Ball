@@ -31,6 +31,7 @@ export type PocketProfile = {
   jawContour: Vec2[];
   slateContour: Vec2[];
   leatherContour: Vec2[];
+  netMouthContour: Vec2[];
   renderNoseContour: Vec2[];
   jawArcs: readonly [Vec2[], Vec2[]];
   narrowestClearWidthMm: number;
@@ -145,14 +146,12 @@ function cornerProfile(
     { x: signX * (a - leatherRadius * Math.SQRT2), y: railY },
     { x: railX, y: signY * (b - leatherRadius * Math.SQRT2) },
   ];
-  const leatherContour = samplePocketEllipse(
-    {
-      x: signX * (a + CUSHION_DEPTH_MM * 0.15),
-      y: signY * (b + CUSHION_DEPTH_MM * 0.15),
-    },
-    { x: -inwardNormal.x, y: -inwardNormal.y },
+  const leatherContour = sampleCornerLeatherCurve(
+    signX,
+    signY,
+    a,
+    b,
     leatherLips,
-    leatherRadius,
     CORNER_LEATHER_DEPTH_MM,
     LEATHER_STEPS,
   );
@@ -283,6 +282,7 @@ function finishProfile(input: {
     jawContour: input.jawContour,
     slateContour: input.slateContour,
     leatherContour: input.leatherContour,
+    netMouthContour: pocketNetMouth(input.slateContour, input.leatherContour),
     renderNoseContour: [...input.jawArcs[0], ...[...input.jawArcs[1]].reverse()],
     jawArcs: input.jawArcs,
     narrowestClearWidthMm: jawClearWidthMm(input.jaws),
@@ -293,6 +293,39 @@ export function jawClearWidthMm(jaws: readonly [JawCircle, JawCircle]): number {
   const dx = jaws[1].center.x - jaws[0].center.x;
   const dy = jaws[1].center.y - jaws[0].center.y;
   return Math.hypot(dx, dy) - jaws[0].radiusMm - jaws[1].radiusMm;
+}
+
+export function pocketNetMouth(slateContour: Vec2[], leatherContour: Vec2[]): Vec2[] {
+  const slateStart = slateContour[0];
+  const slateEnd = slateContour[slateContour.length - 1];
+  const leatherStart = leatherContour[0];
+  const leatherEnd = leatherContour[leatherContour.length - 1];
+  const slateEndToLeatherStart = distanceSq(slateEnd, leatherStart);
+  const slateEndToLeatherEnd = distanceSq(slateEnd, leatherEnd);
+  const leatherWalk =
+    slateEndToLeatherStart <= slateEndToLeatherEnd
+      ? leatherContour
+      : [...leatherContour].reverse();
+  const leatherWalkEnd = leatherWalk[leatherWalk.length - 1];
+  return [
+    ...slateContour,
+    ...sampleOpenSegment(slateEnd, leatherWalk[0], 6),
+    ...leatherWalk,
+    ...sampleOpenSegment(leatherWalkEnd, slateStart, 6),
+    { x: slateStart.x, y: slateStart.y },
+  ];
+}
+
+function sampleOpenSegment(start: Vec2, end: Vec2, steps: number): Vec2[] {
+  const points: Vec2[] = [];
+  for (let i = 1; i < steps; i += 1) {
+    const t = i / steps;
+    points.push({
+      x: start.x + (end.x - start.x) * t,
+      y: start.y + (end.y - start.y) * t,
+    });
+  }
+  return points;
 }
 
 export function renderNoseMatchesJawContour(profile: PocketProfile, toleranceMm = 0.05): boolean {
@@ -364,6 +397,53 @@ function joinJawFacing(
     ...rightJoin.slice(1),
     ...[...jawArcs[1]].reverse().slice(1),
   ];
+}
+
+function sampleCornerLeatherCurve(
+  signX: 1 | -1,
+  signY: 1 | -1,
+  a: number,
+  b: number,
+  lips: readonly [Vec2, Vec2],
+  depth: number,
+  steps: number,
+): Vec2[] {
+  const start = lips[1];
+  const end = lips[0];
+  const startTangent = { x: 0, y: signY };
+  const endTangent = { x: -signX, y: 0 };
+  const handle = Math.max(depth * 0.62, 36);
+  const outer = {
+    x: signX * (a + CUSHION_DEPTH_MM + depth * 0.28),
+    y: signY * (b + CUSHION_DEPTH_MM + depth * 0.28),
+  };
+  const first = cubicBezier(
+    start,
+    {
+      x: start.x + startTangent.x * handle,
+      y: start.y + startTangent.y * handle,
+    },
+    {
+      x: outer.x + signX * handle * 0.35,
+      y: outer.y - signY * handle * 0.15,
+    },
+    outer,
+    Math.ceil(steps / 2),
+  );
+  const second = cubicBezier(
+    outer,
+    {
+      x: outer.x - signX * handle * 0.15,
+      y: outer.y + signY * handle * 0.35,
+    },
+    {
+      x: end.x - endTangent.x * handle,
+      y: end.y - endTangent.y * handle,
+    },
+    end,
+    Math.floor(steps / 2),
+  );
+  return [...first, ...second.slice(1)];
 }
 
 function samplePocketEllipse(
