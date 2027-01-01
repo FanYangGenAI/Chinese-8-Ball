@@ -26,20 +26,24 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
   const estimateGhost = new THREE.Mesh(
     new THREE.SphereGeometry(ballRadiusMm, 32, 24),
     new THREE.MeshPhysicalMaterial({
-      color: "#d7f3ff",
-      roughness: 0.25,
+      color: "#1eb6ff",
+      emissive: "#0a6ea8",
+      emissiveIntensity: 0.45,
+      roughness: 0.22,
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.62,
       depthWrite: false,
     }),
   );
   const trueGhost = new THREE.Mesh(
     new THREE.SphereGeometry(ballRadiusMm, 32, 24),
     new THREE.MeshPhysicalMaterial({
-      color: "#9dffb0",
-      roughness: 0.28,
+      color: "#ff9a1f",
+      emissive: "#a85a00",
+      emissiveIntensity: 0.4,
+      roughness: 0.24,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.62,
       depthWrite: false,
     }),
   );
@@ -63,8 +67,8 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
   );
 
   const pottingLine = makeLine("#f0d48a");
-  const trueAimLine = makeLine("#9dffb0");
-  const estimateAimLine = makeLine("#8ec8ff");
+  const trueAimLine = makeLine("#ff9a1f");
+  const estimateAimLine = makeLine("#1eb6ff");
   const errorLine = makeLine("#ff8f8f");
 
   group.add(

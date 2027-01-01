@@ -816,6 +816,8 @@ export function startTrainingApp(): void {
           }`
         : errors.thickness.kind;
     host.innerHTML = `
+      <p class="legend"><span class="swatch estimate"></span>青色：你的估计点</p>
+      <p class="legend"><span class="swatch truth"></span>橙色：正确假想球</p>
       <p>球心位置误差：${errors.positionErrorMm.toFixed(2)} mm</p>
       <p>径向误差：${errors.radialErrorMm.toFixed(2)} mm</p>
       <p>切向误差：${errors.tangentialErrorMm.toFixed(2)} mm</p>
