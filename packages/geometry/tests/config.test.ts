@@ -4,6 +4,7 @@ import {
   loadMeasuredLocalBundle,
 } from "../src/load-config.js";
 import { resolveRuntimeConfig } from "../src/config.js";
+import { cornerPocketGeometryLegal } from "../src/pocket-profile.js";
 import { pocketAimPoint } from "../src/pockets.js";
 import { resolveClothHeightMm, resolveTableConfig } from "../src/table.js";
 import { expectClose } from "./helpers.js";
@@ -115,6 +116,42 @@ describe("config resolution", () => {
     expect(table.pocketMouthWidthMm).toBe(85);
     expect(table.cornerAimInsetMm).toBe(0);
     expect(table.usedFallback).toBe(true);
+  });
+
+  it("falls illegal leather parameter combinations back to defaults", () => {
+    const illegal = resolveTableConfig({
+      units: "mm",
+      playing_surface: { length: 2540, width: 1260 },
+      pockets: {
+        mouth_width: 85,
+        corner: {
+          leather_radius_mm: 70,
+          leather_center_offset_mm: 70,
+          leather_end_width_mm: 70,
+        },
+      },
+    });
+    expect(illegal.cornerLeatherRadiusMm).toBe(70);
+    expect(cornerPocketGeometryLegal(illegal)).toBe(false);
+    const runtime = resolveRuntimeConfig({
+      table: {
+        units: "mm",
+        playing_surface: { length: 2540, width: 1260 },
+        pockets: {
+          mouth_width: 85,
+          corner: {
+            leather_radius_mm: 70,
+            leather_center_offset_mm: 70,
+            leather_end_width_mm: 70,
+          },
+        },
+      },
+    });
+    expect(runtime.table.cornerLeatherRadiusMm).toBe(48);
+    expect(runtime.table.cornerLeatherCenterOffsetMm).toBe(42);
+    expect(runtime.table.cornerLeatherEndWidthMm).toBe(70);
+    expect(runtime.table.usedFallback).toBe(true);
+    expect(cornerPocketGeometryLegal(runtime.table)).toBe(true);
   });
 
   it("keeps custom pocket YAML values when only table width changes", () => {

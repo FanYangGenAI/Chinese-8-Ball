@@ -102,12 +102,15 @@ export type {
 export {
   contourSelfIntersects,
   contourTangents,
+  cornerPocketGeometryLegal,
   cubicBezier,
   CUSHION_DEPTH_MM,
+  filletClosedContour,
   isCenterSupportedBySlate,
   jawClearWidthMm,
   leatherCapContour,
   offsetContourByNormal,
+  offsetContourByNormalTapered,
   pocketNetMouth,
   pocketProfileById,
   pocketProfiles,
@@ -115,6 +118,7 @@ export {
   quarterRailOutlines,
   renderNoseMatchesJawContour,
   sampleArc,
+  visualLeatherCapRing,
 } from "./pocket-profile.js";
 export type { CurveSource, PocketJawTemplate, PocketProfile } from "./pocket-profile.js";
 export type { PocketGeometry, PocketId, PocketKind } from "./pockets.js";

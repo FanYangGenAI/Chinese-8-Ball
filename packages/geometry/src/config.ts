@@ -1,4 +1,10 @@
-import { DEFAULT_VERTICAL_FOV_DEG } from "./constants.js";
+import {
+  DEFAULT_CORNER_LEATHER_CENTER_OFFSET_MM,
+  DEFAULT_CORNER_LEATHER_END_WIDTH_MM,
+  DEFAULT_CORNER_LEATHER_RADIUS_MM,
+  DEFAULT_VERTICAL_FOV_DEG,
+} from "./constants.js";
+import { cornerPocketGeometryLegal } from "./pocket-profile.js";
 import { pocketGeometries, type PocketGeometry } from "./pockets.js";
 import {
   DEFAULT_TABLE,
@@ -276,10 +282,28 @@ export function resolveRuntimeConfig(input: ConfigBundleInput = {}): RuntimeConf
   const overlay = unwrap<TableConfigInput>(input.overlayTable, "table");
   const session = resolveSessionDefaults(unwrap<SessionDefaultsInput>(input.session, "session"));
   const merged = overlayTableInput(baseTable, overlay);
-  const table = resolveTableConfig({
+  const resolved = resolveTableConfig({
     ...merged,
     id: typeof merged.id === "string" ? merged.id : session.tableId,
   });
+  const table = cornerPocketGeometryLegal(resolved)
+    ? resolved
+    : {
+        ...resolveTableConfig({
+          ...merged,
+          id: typeof merged.id === "string" ? merged.id : session.tableId,
+          pockets: {
+            ...merged.pockets,
+            corner: {
+              ...merged.pockets?.corner,
+              leather_radius_mm: DEFAULT_CORNER_LEATHER_RADIUS_MM,
+              leather_center_offset_mm: DEFAULT_CORNER_LEATHER_CENTER_OFFSET_MM,
+              leather_end_width_mm: DEFAULT_CORNER_LEATHER_END_WIDTH_MM,
+            },
+          },
+        }),
+        usedFallback: true,
+      };
 
   return {
     table,

@@ -3,11 +3,15 @@ import { pocketAimPoint } from "../src/pockets.js";
 import {
   CUSHION_DEPTH_MM,
   contourSelfIntersects,
+  cornerPocketGeometryLegal,
+  offsetContourByNormal,
+  offsetContourByNormalTapered,
   pocketProfileById,
   pocketProfiles,
   pointInPolygon,
   quarterRailOutlines,
   renderNoseMatchesJawContour,
+  visualLeatherCapRing,
 } from "../src/pocket-profile.js";
 import {
   pointLiesOnContour,
@@ -288,6 +292,53 @@ describe("shared pocket profiles", () => {
       y: leatherCorner.y - 8,
     };
     expect(pointInPolygon(inwardLeather, corner.leatherCapRing)).toBe(true);
+    const outerX =
+      DEFAULT_TABLE.halfLengthMm + (DEFAULT_TABLE.outerLengthMm - DEFAULT_TABLE.lengthMm) / 2;
+    const outerY =
+      DEFAULT_TABLE.halfWidthMm + (DEFAULT_TABLE.outerWidthMm - DEFAULT_TABLE.widthMm) / 2;
+    expect(
+      rails.longRail.some(
+        (point) =>
+          Math.abs(point.x - outerX) < 0.2 &&
+          point.y > corner.leatherSeams[0][0].y - 16 &&
+          point.y < corner.leatherSeams[0][0].y,
+      ),
+    ).toBe(true);
+    expect(
+      rails.shortRail.some(
+        (point) =>
+          Math.abs(point.y - outerY) < 0.2 &&
+          point.x < corner.leatherSeams[1][1].x &&
+          point.x > corner.leatherSeams[1][1].x - 16,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the tapered throat-cloth offset free of self-intersections", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const clothSide = {
+      x: corner.openingCenter.x + corner.inwardNormal.x * 80,
+      y: corner.openingCenter.y + corner.inwardNormal.y * 80,
+    };
+    const raw = offsetContourByNormal(corner.leatherContour, -7, clothSide);
+    const tapered = offsetContourByNormalTapered(corner.leatherContour, -7, clothSide, 12);
+    expect(contourSelfIntersects(tapered)).toBe(false);
+    expect(Math.hypot(tapered[0].x - corner.leatherContour[0].x, tapered[0].y - corner.leatherContour[0].y)).toBeLessThan(0.05);
+    expect(
+      Math.hypot(
+        tapered[tapered.length - 1].x - corner.leatherContour[corner.leatherContour.length - 1].x,
+        tapered[tapered.length - 1].y - corner.leatherContour[corner.leatherContour.length - 1].y,
+      ),
+    ).toBeLessThan(0.05);
+    expect(raw.length).toBe(tapered.length);
+  });
+
+  it("keeps visual leather fillets from changing the frozen inner contour", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const visual = visualLeatherCapRing(corner);
+    expect(contourSelfIntersects(visual, true)).toBe(false);
+    expect(corner.leatherContour[0].x).toBeCloseTo(1316, 5);
+    expect(cornerPocketGeometryLegal(DEFAULT_TABLE)).toBe(true);
   });
 
   it("closes the net mouth with slate, leather, and side transitions", () => {

@@ -7,6 +7,9 @@ import {
   extractedJawNosesMatchContour,
 } from "./pocket-mesh";
 import { createPocketDebugOverlay, type OverlayFocus } from "./pocket-overlay";
+import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+
+RectAreaLightUniformsLib.init();
 
 export type BallPose = {
   id: "cue" | "object" | "ghost";
@@ -35,22 +38,26 @@ export function createTableScene(
   scene.background = new THREE.Color("#16110e");
   scene.up.set(0, 0, 1);
 
-  const hemi = new THREE.HemisphereLight("#fff4dc", "#2a2118", 0.55);
-  const key = new THREE.DirectionalLight("#fff6e4", 0.95);
-  key.position.set(0, -200, 2800);
+  const hemi = new THREE.HemisphereLight("#fff3dc", "#3a3228", 0.58);
+  const lamp = new THREE.RectAreaLight("#fff1d8", 8.4, 1900, 980);
+  lamp.position.set(420, 280, runtime.table.clothFromFloorMm + 1480);
+  lamp.lookAt(420, 280, runtime.table.clothFromFloorMm);
+  const key = new THREE.DirectionalLight("#fff4e4", 0.52);
+  key.position.set(180, -80, 2600);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
-  key.shadow.radius = 3;
-  key.shadow.bias = -0.0004;
+  key.shadow.radius = 8;
+  key.shadow.normalBias = 0.4;
+  key.shadow.bias = -0.00035;
   key.shadow.camera.near = 200;
   key.shadow.camera.far = 5000;
   key.shadow.camera.left = -2200;
   key.shadow.camera.right = 2200;
   key.shadow.camera.top = 2200;
   key.shadow.camera.bottom = -2200;
-  const fill = new THREE.DirectionalLight("#d7e7ff", 0.28);
+  const fill = new THREE.DirectionalLight("#e7eef8", 0.16);
   fill.position.set(900, 700, 1400);
-  scene.add(hemi, key, fill);
+  scene.add(hemi, lamp, key, fill);
 
   const materials = createTableMaterials();
   const root = new THREE.Group();
@@ -63,11 +70,15 @@ export function createTableScene(
   scene.add(overlay);
 
   const ballMeshes = new Map<string, THREE.Mesh>();
+  const ballShadows = new Map<string, THREE.Mesh>();
   let clothHeightMm = runtime.table.clothFromFloorMm;
   let ballCenterZMm = runtime.table.ballCenterFromFloorMm;
 
   const rebuildTable = (next: RuntimeConfig) => {
     for (const mesh of ballMeshes.values()) {
+      root.remove(mesh);
+    }
+    for (const mesh of ballShadows.values()) {
       root.remove(mesh);
     }
     disposeGroup(root);
@@ -94,6 +105,10 @@ export function createTableScene(
       mesh.position.z = ballCenterZMm;
       root.add(mesh);
     }
+    for (const mesh of ballShadows.values()) {
+      mesh.position.z = clothHeightMm + 0.4;
+      root.add(mesh);
+    }
   };
 
   const setBalls = (balls: BallPose[]) => {
@@ -105,6 +120,14 @@ export function createTableScene(
         root.add(mesh);
       }
       mesh.position.set(ball.x, ball.y, ballCenterZMm);
+      let shadow = ballShadows.get(ball.id);
+      if (!shadow) {
+        shadow = createBallContactShadow(runtime.table.ballRadiusMm);
+        ballShadows.set(ball.id, shadow);
+        root.add(shadow);
+      }
+      shadow.position.set(ball.x, ball.y, clothHeightMm + 0.4);
+      shadow.visible = ball.id !== "ghost" && Math.hypot(ball.x, ball.y) < 1800;
     }
   };
 
@@ -112,6 +135,10 @@ export function createTableScene(
     const ghost = ballMeshes.get("ghost");
     if (ghost) {
       ghost.visible = visible;
+    }
+    const ghostShadow = ballShadows.get("ghost");
+    if (ghostShadow) {
+      ghostShadow.visible = false;
     }
   };
 
@@ -153,13 +180,39 @@ export function createTableScene(
     rebuildTable,
     setEnvironment: (texture) => {
       scene.environment = texture;
-      scene.environmentIntensity = 0.18;
+      scene.environmentIntensity = 0.12;
     },
     dispose: () => {
       disposeGroup(root);
       materials.dispose();
     },
   };
+}
+
+function createBallContactShadow(radiusMm: number): THREE.Mesh {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Canvas 2D context is unavailable.");
+  }
+  const gradient = ctx.createRadialGradient(32, 32, 6, 32, 32, 30);
+  gradient.addColorStop(0, "rgba(0,0,0,0.34)");
+  gradient.addColorStop(0.55, "rgba(0,0,0,0.12)");
+  gradient.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 64, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(radiusMm * 1.35, 24), material);
+  mesh.name = "ball-contact-shadow";
+  mesh.renderOrder = 1;
+  return mesh;
 }
 
 function createBall(

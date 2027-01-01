@@ -23,18 +23,18 @@ export function createFurnitureMaterials(): FurnitureMaterials {
   return {
     cloth: new THREE.MeshPhysicalMaterial({
       map: clothMap,
-      color: "#1dcb4e",
-      roughness: 0.78,
-      sheen: 0.82,
-      sheenColor: new THREE.Color("#e7ffd8"),
-      sheenRoughness: 0.58,
+      color: "#1a9a42",
+      roughness: 0.92,
+      sheen: 0.28,
+      sheenColor: new THREE.Color("#cfe8c4"),
+      sheenRoughness: 0.86,
     }),
     wood: new THREE.MeshPhysicalMaterial({
       map: woodMap,
-      color: "#2b1812",
+      color: "#7a3b2c",
       roughness: 0.46,
-      clearcoat: 0.28,
-      clearcoatRoughness: 0.4,
+      clearcoat: 0.22,
+      clearcoatRoughness: 0.48,
     }),
     apron: new THREE.MeshPhysicalMaterial({
       color: "#e4b9aa",
@@ -53,11 +53,16 @@ export function createFurnitureMaterials(): FurnitureMaterials {
       clearcoat: 0.28,
     }),
     leather: new THREE.MeshStandardMaterial({
-      color: "#e6d0a6",
-      roughness: 0.58,
+      map: paintLeather(),
+      color: "#f0e6d4",
+      roughness: 0.78,
       side: THREE.DoubleSide,
     }),
-    net: createNetMaterial(),
+    net: new THREE.MeshStandardMaterial({
+      color: "#efe8d8",
+      roughness: 0.9,
+      metalness: 0,
+    }),
     gold: new THREE.MeshStandardMaterial({
       color: "#c4a15d",
       roughness: 0.3,
@@ -66,8 +71,9 @@ export function createFurnitureMaterials(): FurnitureMaterials {
     hole: new THREE.MeshStandardMaterial({ color: "#090909", roughness: 1 }),
     logo: new THREE.MeshBasicMaterial({ map: logoMap, transparent: true }),
     slate: new THREE.MeshStandardMaterial({
-      color: "#3d4a46",
+      color: "#ffffff",
       roughness: 0.92,
+      vertexColors: true,
     }),
   };
 }
@@ -79,75 +85,52 @@ export function createJoyFurniture(runtime: RuntimeConfig): THREE.Group {
 
 function paintCloth(): THREE.CanvasTexture {
   return canvasTexture(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = "#18c248";
+    ctx.fillStyle = "#17853c";
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 22000; i += 1) {
-      ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.1})`;
-      ctx.fillRect(Math.random() * w, Math.random() * h, 1, 2);
+    for (let i = 0; i < 28000; i += 1) {
+      ctx.fillStyle = `rgba(230, 245, 220, ${0.03 + Math.random() * 0.05})`;
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1, 2.2);
     }
-    for (let i = 0; i < 8000; i += 1) {
-      ctx.fillStyle = `rgba(0,40,12,${Math.random() * 0.08})`;
-      ctx.fillRect(Math.random() * w, Math.random() * h, 1, 1);
+    for (let i = 0; i < 16000; i += 1) {
+      ctx.fillStyle = `rgba(8, 40, 16, ${0.04 + Math.random() * 0.05})`;
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1.1, 1.1);
     }
-  }, 10, 6);
+  }, 14, 8);
 }
 
-function createNetMaterial(): THREE.MeshStandardMaterial {
-  const weave = canvasTexture(256, 256, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = "#f4f1e8";
-    ctx.lineWidth = 6;
-    for (let i = -h; i < w + h; i += 40) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i + h, h);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i - h, h);
-      ctx.stroke();
-    }
-  }, 3, 2);
-  const alpha = canvasTexture(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = "#000000";
+function paintLeather(): THREE.CanvasTexture {
+  return canvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = "#efe4d2";
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 7;
-    for (let i = -h; i < w + h; i += 40) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i + h, h);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i - h, h);
-      ctx.stroke();
+    for (let i = 0; i < 5000; i += 1) {
+      const shade = 190 + Math.floor(Math.random() * 40);
+      ctx.fillStyle = `rgba(${shade}, ${shade - 12}, ${shade - 28}, 0.12)`;
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1.4, 1.1);
     }
-  }, 3, 2);
-  return new THREE.MeshStandardMaterial({
-    map: weave,
-    alphaMap: alpha,
-    color: "#f7f4ec",
-    emissive: "#f4f1e8",
-    emissiveIntensity: 0.22,
-    roughness: 0.86,
-    transparent: true,
-    opacity: 1,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    alphaTest: 0.08,
-  });
+  }, 4, 4);
 }
 
 function paintWood(): THREE.CanvasTexture {
   return canvasTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = "#2a1812";
+    ctx.fillStyle = "#7a3d2e";
     ctx.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 1) {
-      ctx.fillStyle = `rgba(0,0,0,${0.05 + (y % 11) / 140})`;
-      ctx.fillRect(0, y, w, 1);
+      const wave = Math.sin(y / 11) * 6 + Math.sin(y / 29) * 4;
+      ctx.strokeStyle = `rgba(92, 42, 30, ${0.16 + ((y + wave) % 7) / 36})`;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y + wave * 0.12);
+      ctx.stroke();
     }
-  }, 3, 1);
+    for (let i = 0; i < 16; i += 1) {
+      ctx.strokeStyle = "rgba(58, 24, 18, 0.18)";
+      ctx.beginPath();
+      const y = 10 + i * 15;
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(w * 0.28, y + 3, w * 0.72, y - 2, w, y + 1);
+      ctx.stroke();
+    }
+  }, 2, 1);
 }
 
 function paintLogo(): THREE.CanvasTexture {

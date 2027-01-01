@@ -40,20 +40,20 @@ export function createTableMaterials(): TableMaterials {
 
   const cloth = new THREE.MeshPhysicalMaterial({
     map: clothMap,
-    color: "#1bc44c",
-    roughness: 0.8,
-    sheen: 0.45,
+    color: "#1a9a42",
+    roughness: 0.92,
+    sheen: 0.28,
     sheenColor: new THREE.Color("#d8ffd0"),
     sheenRoughness: 0.72,
     envMapIntensity: 0.28,
   });
   const wood = new THREE.MeshPhysicalMaterial({
     map: woodMap,
-    color: "#2a1812",
-    roughness: 0.34,
-    metalness: 0.04,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.22,
+    color: "#7a3b2c",
+    roughness: 0.46,
+    metalness: 0.02,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.48,
     envMapIntensity: 0.22,
   });
   const apron = new THREE.MeshPhysicalMaterial({
@@ -76,18 +76,14 @@ export function createTableMaterials(): TableMaterials {
     envMapIntensity: 0.2,
   });
   const leather = new THREE.MeshStandardMaterial({
-    color: "#d9c29a",
-    roughness: 0.68,
+    color: "#f0e6d4",
+    roughness: 0.78,
     envMapIntensity: 0.16,
   });
   const net = new THREE.MeshStandardMaterial({
-    map: netMap,
-    color: "#f7f5ef",
-    roughness: 0.88,
-    side: THREE.DoubleSide,
-    transparent: true,
-    alphaTest: 0.2,
-    envMapIntensity: 0.1,
+    color: "#efe8d8",
+    roughness: 0.9,
+    envMapIntensity: 0.08,
   });
   const gold = new THREE.MeshStandardMaterial({
     color: "#b08a4a",

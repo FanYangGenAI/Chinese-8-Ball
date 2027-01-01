@@ -2,9 +2,11 @@ import {
   CUSHION_DEPTH_MM,
   cushionLoftOffset,
   offsetContourByNormal,
+  offsetContourByNormalTapered,
   pocketProfileById,
   quarterCushionNosePaths,
   quarterRailOutlines,
+  visualLeatherCapRing,
   type PocketProfile,
   type RuntimeConfig,
   type Vec2,
@@ -63,16 +65,33 @@ export function createQuarterPocketTable(
     root.add(mesh);
   }
   const railOutlines = quarterRailOutlines(runtime.table, corner, side, xMin);
-  const longWood = createWoodRails(materials.wood, clothZ, railHeight, shapeFrom(railOutlines.longRail));
+  const longWood = createWoodRails(
+    materials.wood,
+    clothZ,
+    railHeight,
+    shapeFrom(railOutlines.longRail),
+    "y",
+  );
   longWood.name = "wood-rails";
   root.add(longWood);
-  const shortWood = createWoodRails(materials.wood, clothZ, railHeight, shapeFrom(railOutlines.shortRail));
+  const shortWood = createWoodRails(
+    materials.wood,
+    clothZ,
+    railHeight,
+    shapeFrom(railOutlines.shortRail),
+    "x",
+  );
   shortWood.name = "wood-rails";
   root.add(shortWood);
   const sideCap = createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(side));
   sideCap.name = "side-leather-cap";
   root.add(sideCap);
-  const cornerCap = createCornerLeatherBody(materials.leather, clothZ, railHeight, corner);
+  const cornerCap = createCornerLeatherBody(
+    materials.leather,
+    clothZ,
+    railHeight,
+    visualLeatherCapRing(corner),
+  );
   cornerCap.name = "corner-leather-cap";
   root.add(cornerCap);
   const cornerWall = createLeatherWall(corner, clothZ, railHeight, materials.leather);
@@ -342,10 +361,10 @@ function createCornerLeatherBody(
   material: THREE.Material,
   clothZ: number,
   railHeight: number,
-  profile: PocketProfile,
+  capRing: Vec2[],
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    extrudeShape(shapeFrom(profile.leatherCapRing), railHeight + 8),
+    extrudeShape(shapeFrom(capRing), railHeight + 8),
     material,
   );
   mesh.position.z = clothZ;
@@ -433,7 +452,7 @@ function createCornerThroatCloth(
     y: profile.openingCenter.y + profile.inwardNormal.y * 80,
   };
   const leather = profile.leatherContour;
-  const facing = offsetContourByNormal(leather, -7, clothSide);
+  const facing = offsetContourByNormalTapered(leather, -7, clothSide, 12);
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -489,12 +508,27 @@ function createWoodRails(
   clothZ: number,
   railHeight: number,
   shape: THREE.Shape,
+  grainAxis: "x" | "y",
 ): THREE.Mesh {
-  const mesh = new THREE.Mesh(extrudeShape(shape, railHeight + 8), material);
+  const geometry = extrudeShape(shape, railHeight + 8);
+  applyRailWoodUVs(geometry, grainAxis);
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.position.z = clothZ;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+function applyRailWoodUVs(geometry: THREE.BufferGeometry, grainAxis: "x" | "y"): void {
+  const position = geometry.getAttribute("position");
+  const uvs = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i += 1) {
+    const along = grainAxis === "y" ? position.getY(i) : position.getX(i);
+    const across = grainAxis === "y" ? position.getX(i) : position.getY(i);
+    uvs[i * 2] = along / 280;
+    uvs[i * 2 + 1] = across / 94;
+  }
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
 }
 
 function createLeatherCap(
@@ -518,6 +552,7 @@ function createPocketLiner(
   const path = profile.slateContour;
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
   let distance = 0;
   for (let i = 0; i < path.length; i += 1) {
@@ -539,12 +574,15 @@ function createPocketLiner(
       clothZ - 78,
     );
     uvs.push(distance / 80, 1, distance / 80, 0);
+    colors.push(0.62, 0.64, 0.6, 0.16, 0.17, 0.16);
   }
   for (let i = 0; i < path.length - 1; i += 1) {
     const a = i * 2;
     addQuad(indices, a, a + 2, a + 3, a + 1);
   }
-  return meshFrom(positions, indices, uvs, material);
+  const mesh = meshFrom(positions, indices, uvs, material);
+  mesh.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  return mesh;
 }
 
 function createLeatherWall(
@@ -592,54 +630,145 @@ function createPocketNet(
   exitDiameterMm: number,
   material: THREE.Material,
 ): THREE.Mesh {
-  const mouth = resampleClosedPath(profile.netMouthContour, 72);
+  const mouthLength = closedPathLength(profile.netMouthContour);
+  const columns = Math.max(18, Math.round(mouthLength / 12));
+  const mouth = resampleClosedPath(profile.netMouthContour, columns);
   const hang = {
     x: profile.openingCenter.x - profile.inwardNormal.x * 18,
     y: profile.openingCenter.y - profile.inwardNormal.y * 18,
   };
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
   const rings = 10;
   const slateBottomZ = clothZ - CLOTH_WRAP_MM;
   const leatherBottomZ = clothZ - 2;
   const bottomZ = clothZ - 118;
   const exitRadius = exitDiameterMm / 2;
   const circle = alignedExitCircle(mouth, hang, exitRadius);
-  const mouthArcs = cumulativeArcLengths(mouth);
-  const mouthLength = mouthArcs[mouthArcs.length - 1] || 1;
-  const columns = mouth.length + 1;
+  const grid: Array<Array<{ x: number; y: number; z: number }>> = [];
   for (let ring = 0; ring <= rings; ring += 1) {
     const t = ring / rings;
     const blend = t * t * (3 - 2 * t);
-    for (let i = 0; i < columns; i += 1) {
-      const source = i % mouth.length;
-      const top = mouth[source];
-      const exit = circle[source];
-      const topZ = netMouthTopZ(top, profile, slateBottomZ, leatherBottomZ);
-      const u = (i === mouth.length ? mouthLength : mouthArcs[source]) / 34;
-      positions.push(
-        top.x + (exit.x - top.x) * blend,
-        top.y + (exit.y - top.y) * blend,
-        topZ + (bottomZ - topZ) * t,
-      );
-      uvs.push(u, ((topZ - bottomZ) * t) / 34);
-    }
-  }
-  for (let ring = 0; ring < rings; ring += 1) {
+    const row: Array<{ x: number; y: number; z: number }> = [];
     for (let i = 0; i < mouth.length; i += 1) {
-      addQuad(
-        indices,
-        ring * columns + i,
-        ring * columns + i + 1,
-        (ring + 1) * columns + i + 1,
-        (ring + 1) * columns + i,
-      );
+      const top = mouth[i];
+      const exit = circle[i];
+      const topZ = netMouthTopZ(top, profile, slateBottomZ, leatherBottomZ);
+      row.push({
+        x: top.x + (exit.x - top.x) * blend,
+        y: top.y + (exit.y - top.y) * blend,
+        z: topZ + (bottomZ - topZ) * t,
+      });
     }
+    grid.push(row);
+  }
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const ropeRadius = 1.4;
+  for (let ring = 0; ring < grid.length; ring += 1) {
+    appendRopeTube(positions, uvs, indices, [...grid[ring], grid[ring][0]], ropeRadius);
+  }
+  for (let i = 0; i < mouth.length; i += 1) {
+    appendRopeTube(
+      positions,
+      uvs,
+      indices,
+      grid.map((row) => row[i]),
+      ropeRadius,
+    );
   }
   const mesh = meshFrom(positions, indices, uvs, material);
   mesh.castShadow = true;
+  mesh.receiveShadow = true;
   return mesh;
+}
+
+function closedPathLength(path: Vec2[]): number {
+  const open =
+    path.length > 1 &&
+    Math.hypot(path[0].x - path[path.length - 1].x, path[0].y - path[path.length - 1].y) < 0.05
+      ? path.slice(0, -1)
+      : path;
+  let length = 0;
+  for (let i = 0; i < open.length; i += 1) {
+    const next = open[(i + 1) % open.length];
+    length += Math.hypot(next.x - open[i].x, next.y - open[i].y);
+  }
+  return length;
+}
+
+function appendRopeTube(
+  positions: number[],
+  uvs: number[],
+  indices: number[],
+  path: Array<{ x: number; y: number; z: number }>,
+  radius: number,
+): void {
+  if (path.length < 2) {
+    return;
+  }
+  const radial = 5;
+  const base = positions.length / 3;
+  let distance = 0;
+  for (let i = 0; i < path.length; i += 1) {
+    if (i > 0) {
+      distance += Math.hypot(
+        path[i].x - path[i - 1].x,
+        path[i].y - path[i - 1].y,
+        path[i].z - path[i - 1].z,
+      );
+    }
+    const prev = path[Math.max(i - 1, 0)];
+    const next = path[Math.min(i + 1, path.length - 1)];
+    const tangent = normalize3({
+      x: next.x - prev.x,
+      y: next.y - prev.y,
+      z: next.z - prev.z,
+    });
+    const helper = Math.abs(tangent.z) < 0.9 ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 };
+    const normal = normalize3(cross3(tangent, helper));
+    const binormal = normalize3(cross3(tangent, normal));
+    for (let k = 0; k < radial; k += 1) {
+      const angle = (Math.PI * 2 * k) / radial;
+      const cx = Math.cos(angle);
+      const sy = Math.sin(angle);
+      positions.push(
+        path[i].x + (normal.x * cx + binormal.x * sy) * radius,
+        path[i].y + (normal.y * cx + binormal.y * sy) * radius,
+        path[i].z + (normal.z * cx + binormal.z * sy) * radius,
+      );
+      uvs.push(distance / 18, k / radial);
+    }
+  }
+  for (let i = 0; i < path.length - 1; i += 1) {
+    for (let k = 0; k < radial; k += 1) {
+      const next = (k + 1) % radial;
+      const a = base + i * radial + k;
+      const b = base + i * radial + next;
+      const c = base + (i + 1) * radial + next;
+      const d = base + (i + 1) * radial + k;
+      addQuad(indices, a, b, c, d);
+    }
+  }
+}
+
+function normalize3(vector: { x: number; y: number; z: number }): {
+  x: number;
+  y: number;
+  z: number;
+} {
+  const mag = Math.hypot(vector.x, vector.y, vector.z) || 1;
+  return { x: vector.x / mag, y: vector.y / mag, z: vector.z / mag };
+}
+
+function cross3(
+  a: { x: number; y: number; z: number },
+  b: { x: number; y: number; z: number },
+): { x: number; y: number; z: number } {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
 }
 
 function resampleClosedPath(path: Vec2[], count: number): Vec2[] {
@@ -650,20 +779,6 @@ function resampleClosedPath(path: Vec2[], count: number): Vec2[] {
       : path;
   const closed = [...open, open[0]];
   return resamplePath(closed, count + 1).slice(0, count);
-}
-
-function cumulativeArcLengths(path: Vec2[]): number[] {
-  const lengths = [0];
-  for (let i = 1; i < path.length; i += 1) {
-    lengths.push(
-      lengths[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y),
-    );
-  }
-  lengths.push(
-    lengths[lengths.length - 1] +
-      Math.hypot(path[0].x - path[path.length - 1].x, path[0].y - path[path.length - 1].y),
-  );
-  return lengths;
 }
 
 function alignedExitCircle(mouth: Vec2[], hang: Vec2, radius: number): Vec2[] {

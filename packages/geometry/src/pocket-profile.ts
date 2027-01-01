@@ -636,15 +636,24 @@ export function quarterRailOutlines(
   const outerY = table.halfWidthMm + railY;
   const longSeam = corner.leatherSeams[0];
   const shortSeam = corner.leatherSeams[1];
-  const taper = 96;
+  const stepRadius = 8;
+  const longSeamY = longSeam[0].y;
   const longRail: Vec2[] = [
     { x: innerX, y: 0 },
     { x: longSeam[0].x, y: longSeam[0].y },
     { x: longSeam[1].x, y: longSeam[1].y },
-    { x: longSeam[1].x, y: Math.max(0, longSeam[0].y - 18) },
-    { x: outerX, y: Math.max(0, longSeam[0].y - taper) },
-    { x: outerX, y: 0 },
   ];
+  appendPoints(
+    longRail,
+    sampleArc(
+      { x: outerX - stepRadius, y: longSeamY - stepRadius },
+      stepRadius,
+      Math.PI / 2,
+      0,
+      8,
+    ),
+  );
+  longRail.push({ x: outerX, y: 0 });
   const shortRail: Vec2[] = [{ x: xMin, y: innerY }];
   appendPoints(
     shortRail,
@@ -655,12 +664,18 @@ export function quarterRailOutlines(
     shortRail,
     linePointsOpen(side.leatherContour[0], { x: shortSeam[0].x, y: innerY }, 12),
   );
-  shortRail.push(
-    { x: shortSeam[1].x, y: shortSeam[1].y },
-    { x: shortSeam[0].x - 18, y: shortSeam[1].y },
-    { x: shortSeam[0].x - taper, y: outerY },
-    { x: xMin, y: outerY },
+  shortRail.push({ x: shortSeam[1].x, y: shortSeam[1].y });
+  appendPoints(
+    shortRail,
+    sampleArc(
+      { x: shortSeam[1].x - stepRadius, y: outerY - stepRadius },
+      stepRadius,
+      0,
+      Math.PI / 2,
+      8,
+    ),
   );
+  shortRail.push({ x: xMin, y: outerY });
   return { longRail, shortRail };
 }
 
@@ -727,6 +742,113 @@ function sampleOutwardSemicircle(
     return sampleArc(center, radius, startAngle, startAngle - sweep, steps);
   }
   return arc;
+}
+
+export function offsetContourByNormalTapered(
+  path: Vec2[],
+  distanceMm: number,
+  awayFrom: Vec2,
+  taperMm: number,
+): Vec2[] {
+  if (path.length === 0) {
+    return [];
+  }
+  const normals = consistentOutwardNormals(path, awayFrom);
+  const lengths = [0];
+  for (let i = 1; i < path.length; i += 1) {
+    lengths.push(
+      lengths[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y),
+    );
+  }
+  const total = lengths[lengths.length - 1] || 1;
+  return path.map((point, index) => {
+    const fromStart = lengths[index];
+    const fromEnd = total - lengths[index];
+    const startBlend = smoothstep(Math.min(fromStart / Math.max(taperMm, 1e-6), 1));
+    const endBlend = smoothstep(Math.min(fromEnd / Math.max(taperMm, 1e-6), 1));
+    const scale = Math.min(startBlend, endBlend);
+    return {
+      x: point.x + normals[index].x * distanceMm * scale,
+      y: point.y + normals[index].y * distanceMm * scale,
+    };
+  });
+}
+
+export function filletClosedContour(
+  path: readonly Vec2[],
+  radiusForIndex: (index: number, point: Vec2) => number,
+): Vec2[] {
+  const points =
+    path.length > 1 && distanceSq(path[0], path[path.length - 1]) < 1e-8
+      ? path.slice(0, -1)
+      : [...path];
+  if (points.length < 3) {
+    return points.map((point) => ({ x: point.x, y: point.y }));
+  }
+  const result: Vec2[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    const prev = points[(i - 1 + points.length) % points.length];
+    const point = points[i];
+    const next = points[(i + 1) % points.length];
+    const radius = radiusForIndex(i, point);
+    const inVec = { x: point.x - prev.x, y: point.y - prev.y };
+    const outVec = { x: next.x - point.x, y: next.y - point.y };
+    const inLen = Math.hypot(inVec.x, inVec.y);
+    const outLen = Math.hypot(outVec.x, outVec.y);
+    const turn = Math.abs(
+      Math.atan2(inVec.x * outVec.y - inVec.y * outVec.x, inVec.x * outVec.x + inVec.y * outVec.y),
+    );
+    if (radius < 0.4 || inLen < 1e-4 || outLen < 1e-4 || turn < 0.18) {
+      appendPoints(result, [point]);
+      continue;
+    }
+    const trim = Math.min(radius, inLen * 0.45, outLen * 0.45);
+    const start = {
+      x: point.x - (inVec.x / inLen) * trim,
+      y: point.y - (inVec.y / inLen) * trim,
+    };
+    const end = {
+      x: point.x + (outVec.x / outLen) * trim,
+      y: point.y + (outVec.y / outLen) * trim,
+    };
+    appendPoints(result, [start]);
+    for (let step = 1; step <= 5; step += 1) {
+      const t = step / 6;
+      const u = 1 - t;
+      appendPoints(result, [
+        {
+          x: u * u * start.x + 2 * u * t * point.x + t * t * end.x,
+          y: u * u * start.y + 2 * u * t * point.y + t * t * end.y,
+        },
+      ]);
+    }
+    appendPoints(result, [end]);
+  }
+  if (result.length > 0) {
+    result.push({ x: result[0].x, y: result[0].y });
+  }
+  return result;
+}
+
+export function visualLeatherCapRing(profile: PocketProfile): Vec2[] {
+  return filletClosedContour(profile.leatherCapRing, (_index, point) => {
+    const innerDistance = nearestPathDistance(point, profile.leatherContour);
+    const outerDistance = nearestPathDistance(point, profile.leatherOuterContour);
+    return outerDistance <= innerDistance ? 4 : 2.5;
+  });
+}
+
+export function cornerPocketGeometryLegal(table: TableConfig): boolean {
+  try {
+    const profile = buildStandardCornerProfile(table);
+    return (
+      !contourSelfIntersects(profile.leatherContour) &&
+      !contourSelfIntersects(profile.leatherOuterContour) &&
+      !contourSelfIntersects(profile.leatherCapRing, true)
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function offsetContourByNormal(
@@ -997,4 +1119,17 @@ function distanceSq(a: Vec2, b: Vec2): number {
   const dx = a.x - b.x;
   const dy = a.y - b.y;
   return dx * dx + dy * dy;
+}
+
+function nearestPathDistance(point: Vec2, path: readonly Vec2[]): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (const candidate of path) {
+    best = Math.min(best, Math.hypot(point.x - candidate.x, point.y - candidate.y));
+  }
+  return best;
+}
+
+function smoothstep(value: number): number {
+  const t = Math.min(1, Math.max(0, value));
+  return t * t * (3 - 2 * t);
 }
