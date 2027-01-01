@@ -34,10 +34,15 @@ export type TableConfig = {
   ballDiameterMm: number;
   ballRadiusMm: number;
   pocketMouthWidthMm: number;
+  cornerMouthWidthMm: number;
+  sideMouthWidthMm: number;
   cornerAimInsetMm: number;
   sideAimInsetMm: number;
   jawStyle: "rounded" | "point";
   jawRadiusMm: number;
+  cornerJawRadiusMm: number;
+  sideJawRadiusMm: number;
+  jawCurveSource: "estimated" | "measured";
   ballFriction: number;
   ballRestitution: number;
   throwModel: string;
@@ -79,6 +84,18 @@ export type TableConfigInput = {
     jaw_style?: unknown;
     jaw_radius_mm?: unknown;
     measured?: unknown;
+    corner?: {
+      mouth_width?: unknown;
+      aim_inset?: unknown;
+      jaw_style?: unknown;
+      jaw_radius_mm?: unknown;
+    };
+    side?: {
+      mouth_width?: unknown;
+      aim_inset?: unknown;
+      jaw_style?: unknown;
+      jaw_radius_mm?: unknown;
+    };
   };
   balls?: {
     diameter?: unknown;
@@ -219,12 +236,47 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     60,
     120,
   );
-  const cornerInset = nonNegativeNumber(source.pockets?.corner_aim_inset, 0, 40);
-  const sideInset = nonNegativeNumber(source.pockets?.side_aim_inset, 0, 40);
-  const jawStyle = source.pockets?.jaw_style === "point" ? "point" : "rounded";
+  const cornerMouth = positiveNumber(
+    source.pockets?.corner?.mouth_width ?? source.pockets?.mouth_width,
+    mouth.value,
+    60,
+    120,
+  );
+  const sideMouth = positiveNumber(
+    source.pockets?.side?.mouth_width ?? source.pockets?.mouth_width,
+    mouth.value,
+    60,
+    120,
+  );
+  const cornerInset = nonNegativeNumber(
+    source.pockets?.corner?.aim_inset ?? source.pockets?.corner_aim_inset,
+    0,
+    40,
+  );
+  const sideInset = nonNegativeNumber(
+    source.pockets?.side?.aim_inset ?? source.pockets?.side_aim_inset,
+    0,
+    40,
+  );
+  const jawStyle =
+    source.pockets?.corner?.jaw_style === "point" ||
+    source.pockets?.side?.jaw_style === "point" ||
+    source.pockets?.jaw_style === "point"
+      ? "point"
+      : "rounded";
   const jawRadius = nonNegativeNumber(
     source.pockets?.jaw_radius_mm,
     jawStyle === "point" ? 0 : DEFAULT_JAW_RADIUS_MM,
+    40,
+  );
+  const cornerJaw = nonNegativeNumber(
+    source.pockets?.corner?.jaw_radius_mm ?? source.pockets?.jaw_radius_mm,
+    jawStyle === "point" ? 0 : jawRadius.value,
+    40,
+  );
+  const sideJaw = nonNegativeNumber(
+    source.pockets?.side?.jaw_radius_mm ?? source.pockets?.jaw_radius_mm,
+    jawStyle === "point" ? 0 : jawRadius.value,
     40,
   );
   const friction = positiveNumber(
@@ -277,8 +329,12 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     width.fallbackUsed ||
     diameter.fallbackUsed ||
     mouth.fallbackUsed ||
+    cornerMouth.fallbackUsed ||
+    sideMouth.fallbackUsed ||
     cornerInset.fallbackUsed ||
     sideInset.fallbackUsed ||
+    cornerJaw.fallbackUsed ||
+    sideJaw.fallbackUsed ||
     noseFallback.fallbackUsed ||
     jawRadius.fallbackUsed ||
     friction.fallbackUsed ||
@@ -300,11 +356,16 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     outerHeightMm: outerHeight.value,
     ballDiameterMm: diameter.value,
     ballRadiusMm,
-    pocketMouthWidthMm: mouth.value,
+    pocketMouthWidthMm: cornerMouth.value,
+    cornerMouthWidthMm: cornerMouth.value,
+    sideMouthWidthMm: sideMouth.value,
     cornerAimInsetMm: cornerInset.value,
     sideAimInsetMm: sideInset.value,
     jawStyle,
     jawRadiusMm: jawStyle === "point" ? 0 : jawRadius.value,
+    cornerJawRadiusMm: jawStyle === "point" ? 0 : cornerJaw.value,
+    sideJawRadiusMm: jawStyle === "point" ? 0 : sideJaw.value,
+    jawCurveSource: source.pockets?.measured === true ? "measured" : "estimated",
     ballFriction: friction.value,
     ballRestitution: restitution.value,
     throwModel:

@@ -43,6 +43,14 @@ const view: ViewState = {
 
 let revealed = false;
 let scheme: "a" | "b" | "c" = "a";
+let inspect:
+  | "corner-top"
+  | "corner-natural"
+  | "corner-low"
+  | "side-top"
+  | "side-natural"
+  | "side-low"
+  | null = "corner-top";
 const tableScene = createTableScene(runtime);
 const initialShot = shotGeometry(
   LAYOUT.object,
@@ -64,11 +72,11 @@ tableScene.setGhostVisible(false);
 app.innerHTML = `
   <div class="shell">
     <aside class="panel">
-      <h1>自然观察瞄准</h1>
+      <h1>袋口几何核对</h1>
       <p class="status" id="status"></p>
       <div class="modes" id="modes"></div>
-      <p class="hint">三个方案使用同一站位和同一球位。先点方案切换，再看同一角度下的外观。</p>
-      <div class="schemes" id="schemes"></div>
+      <p class="hint">当前只渲染方案一的右上四分之一桌，用来验收角袋和中袋。</p>
+      <div class="schemes" id="inspect"></div>
       <label class="slider"><span>眼高</span><strong id="eye-value"></strong><input id="eye" type="range" min="1400" max="1800" step="1" /></label>
       <label class="slider"><span>库边顶高</span><strong id="table-top-value"></strong><input id="table-top" type="range" min="800" max="900" step="1" /></label>
       <label class="slider"><span>台面宽度</span><strong id="width-value"></strong><input id="width" type="range" min="1200" max="1400" step="1" /></label>
@@ -250,33 +258,33 @@ function bindControls(): void {
     render();
   });
   renderModes();
-  renderSchemes();
+  renderInspect();
 }
 
-function renderSchemes(): void {
-  const host = document.querySelector("#schemes");
+function renderInspect(): void {
+  const host = document.querySelector("#inspect");
   if (!host) {
     return;
   }
-  const items: Array<{ id: "a" | "b" | "c"; label: string }> = [
-    { id: "a", label: "方案一：实时精细建模" },
-    { id: "b", label: "方案二：完整桌模文件" },
-    { id: "c", label: "方案三：另一套渲染引擎" },
+  const items: Array<{ id: NonNullable<typeof inspect>; label: string }> = [
+    { id: "corner-top", label: "角袋正俯视" },
+    { id: "corner-natural", label: "角袋自然站立" },
+    { id: "corner-low", label: "角袋低视角" },
+    { id: "side-top", label: "中袋正俯视" },
+    { id: "side-natural", label: "中袋自然站立" },
+    { id: "side-low", label: "中袋低视角" },
   ];
   host.innerHTML = items
     .map(
       (item) =>
-        `<button type="button" data-scheme="${item.id}" class="${scheme === item.id ? "active" : ""}">${item.label}</button>`,
+        `<button type="button" data-inspect="${item.id}" class="${inspect === item.id ? "active" : ""}">${item.label}</button>`,
     )
     .join("");
   host.querySelectorAll("button").forEach((button) => {
     button.addEventListener("click", () => {
-      scheme = button.getAttribute("data-scheme") as "a" | "b" | "c";
-      viewA?.classList.toggle("active", scheme === "a");
-      viewB?.classList.toggle("active", scheme === "b");
-      canvasC?.classList.toggle("active", scheme === "c");
-      renderSchemes();
-      resize();
+      inspect = button.getAttribute("data-inspect") as NonNullable<typeof inspect>;
+      renderInspect();
+      render();
     });
   });
 }
@@ -305,7 +313,9 @@ function renderModes(): void {
         return;
       }
       view.mode = mode;
+      inspect = null;
       renderModes();
+      renderInspect();
       render();
     });
   });
@@ -335,17 +345,44 @@ function refreshBalls(): void {
 }
 
 function render(): void {
-  applyObservationCamera(camera, runtime, view, LAYOUT);
-  if (scheme === "a") {
-    rendererA.render(tableScene.scene, camera);
-  } else if (scheme === "b" && glbScene) {
-    rendererB.render(glbScene.scene, camera);
-  } else if (scheme === "c") {
-    const pose = observationPose(runtime, view, LAYOUT);
-    babylonView.setCamera(pose.eye, pose.target, pose.up, view.fovDeg);
-    babylonView.render();
+  if (inspect) {
+    applyInspectCamera(camera, runtime, inspect);
+  } else {
+    applyObservationCamera(camera, runtime, view, LAYOUT);
   }
+  rendererA.render(tableScene.scene, camera);
   updateHud();
+}
+
+function applyInspectCamera(
+  targetCamera: THREE.PerspectiveCamera,
+  current: RuntimeConfig,
+  mode: NonNullable<typeof inspect>,
+): void {
+  const clothZ = current.table.clothFromFloorMm;
+  const pocket =
+    mode.startsWith("corner")
+      ? current.pockets.find((item) => item.id === "top-right")
+      : current.pockets.find((item) => item.id === "top-side");
+  const aim = pocket?.aimPoint ?? { x: 800, y: 500 };
+  targetCamera.up.set(0, 0, 1);
+  targetCamera.near = 8;
+  targetCamera.far = 20000;
+  if (mode.endsWith("top")) {
+    targetCamera.up.set(0, 1, 0);
+    targetCamera.fov = 28;
+    targetCamera.position.set(aim.x, aim.y, clothZ + 380);
+    targetCamera.lookAt(aim.x, aim.y, clothZ);
+  } else if (mode.endsWith("natural")) {
+    targetCamera.fov = 32;
+    targetCamera.position.set(aim.x - 240, aim.y - 300, clothZ + 520);
+    targetCamera.lookAt(aim.x, aim.y, clothZ + 6);
+  } else {
+    targetCamera.fov = 36;
+    targetCamera.position.set(aim.x - 130, aim.y - 175, clothZ + 62);
+    targetCamera.lookAt(aim.x + 6, aim.y + 8, clothZ - 22);
+  }
+  targetCamera.updateProjectionMatrix();
 }
 
 function updateHud(): void {

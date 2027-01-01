@@ -77,6 +77,12 @@ export {
   pocketGeometries,
 } from "./pockets.js";
 export { cushionSegments } from "./table-geom.js";
+export {
+  pocketProfileById,
+  pocketProfiles,
+  sampleArc,
+} from "./pocket-profile.js";
+export type { PocketJawTemplate, PocketProfile } from "./pocket-profile.js";
 export type { PocketGeometry, PocketId, PocketKind } from "./pockets.js";
 export {
   DEFAULT_TABLE,

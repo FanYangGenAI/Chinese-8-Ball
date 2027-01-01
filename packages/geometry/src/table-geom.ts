@@ -15,17 +15,16 @@ export type Segment = { start: Vec2; end: Vec2 };
 export function cushionSegments(table: TableConfig): Segment[] {
   const a = table.halfLengthMm;
   const b = table.halfWidthMm;
-  const mouth = table.pocketMouthWidthMm;
-  const diag = mouth / Math.SQRT2;
-  const halfMouth = mouth / 2;
-  const cornerX = a - diag;
-  const cornerY = b - diag;
+  const cornerDiag = table.cornerMouthWidthMm / Math.SQRT2;
+  const cornerX = a - cornerDiag;
+  const cornerY = b - cornerDiag;
+  const sideTangent = table.sideMouthWidthMm / 2 + table.sideJawRadiusMm;
 
   return [
-    { start: { x: -cornerX, y: b }, end: { x: -halfMouth, y: b } },
-    { start: { x: halfMouth, y: b }, end: { x: cornerX, y: b } },
-    { start: { x: -cornerX, y: -b }, end: { x: -halfMouth, y: -b } },
-    { start: { x: halfMouth, y: -b }, end: { x: cornerX, y: -b } },
+    { start: { x: -cornerX, y: b }, end: { x: -sideTangent, y: b } },
+    { start: { x: sideTangent, y: b }, end: { x: cornerX, y: b } },
+    { start: { x: -cornerX, y: -b }, end: { x: -sideTangent, y: -b } },
+    { start: { x: sideTangent, y: -b }, end: { x: cornerX, y: -b } },
     { start: { x: a, y: -cornerY }, end: { x: a, y: cornerY } },
     { start: { x: -a, y: -cornerY }, end: { x: -a, y: cornerY } },
   ];

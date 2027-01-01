@@ -77,7 +77,7 @@ describe("stage A review regressions", () => {
       expect(result.issues).toContain("object-path-blocked");
     }
 
-    for (const angle of [55, 60]) {
+    for (const angle of [60, 65]) {
       const layout = sideEntry(angle);
       const result = checkLayoutLegality({
         ...layout,

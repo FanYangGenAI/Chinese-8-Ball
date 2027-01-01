@@ -107,7 +107,9 @@ export function simulateStroke(input: {
     return emptyExplanation(input.stroke, geometricPathClearMm, contact.kind);
   }
 
-  const travel = Math.max(distance(input.objectCenter, pocket.aimPoint) + table.pocketMouthWidthMm, 1);
+  const mouthWidthMm =
+    pocket.kind === "corner" ? table.cornerMouthWidthMm : table.sideMouthWidthMm;
+  const travel = Math.max(distance(input.objectCenter, pocket.aimPoint) + mouthWidthMm, 1);
   const end = add(input.objectCenter, scale(thrown.direction, travel));
   const hit = pathHitsSolid(input.objectCenter, end, table);
   const deviation = pocketDeviationMm(
@@ -116,7 +118,7 @@ export function simulateStroke(input: {
     pocket.aimPoint,
     shot.pottingDirection,
   );
-  const capture = table.pocketMouthWidthMm / 2 - table.ballRadiusMm;
+  const capture = mouthWidthMm / 2 - table.ballRadiusMm;
   const pocketed =
     !hit &&
     deviation !== null &&
