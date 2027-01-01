@@ -45,8 +45,9 @@ const LEATHER_STEPS = 28;
 const JOIN_STEPS = 32;
 const JOIN_HANDLE_MM = 12;
 const LEATHER_RADIUS_EXTRA_MM = 10;
-const CORNER_LEATHER_DEPTH_MM = 92;
 const SIDE_LEATHER_DEPTH_MM = 52;
+const CORNER_LEATHER_JOIN_HANDLE_MM = 8;
+const CORNER_LEATHER_ARC_STEPS = 36;
 
 export function pocketJawTemplate(table: TableConfig, kind: PocketKind): PocketJawTemplate {
   return {
@@ -139,20 +140,12 @@ function cornerProfile(
     SLATE_STEPS,
   );
   const jawContour = joinJawFacing(jawArcs, jaws, openingCenter, inwardNormal, mouth, radius);
-  const leatherRadius = slateRadius + LEATHER_RADIUS_EXTRA_MM;
-  const railY = signY * (b + CUSHION_DEPTH_MM);
-  const railX = signX * (a + CUSHION_DEPTH_MM);
-  const leatherLips: [Vec2, Vec2] = [
-    { x: signX * (a - leatherRadius * Math.SQRT2), y: railY },
-    { x: railX, y: signY * (b - leatherRadius * Math.SQRT2) },
-  ];
   const leatherContour = sampleCornerLeatherCurve(
+    openingCenter,
+    inwardNormal,
     signX,
     signY,
-    a,
-    b,
-    leatherLips,
-    CORNER_LEATHER_DEPTH_MM,
+    table,
     LEATHER_STEPS,
   );
   return finishProfile({
@@ -400,50 +393,187 @@ function joinJawFacing(
 }
 
 function sampleCornerLeatherCurve(
+  openingCenter: Vec2,
+  inwardNormal: Vec2,
   signX: 1 | -1,
   signY: 1 | -1,
-  a: number,
-  b: number,
-  lips: readonly [Vec2, Vec2],
-  depth: number,
+  table: TableConfig,
   steps: number,
 ): Vec2[] {
-  const start = lips[1];
-  const end = lips[0];
-  const startTangent = { x: 0, y: signY };
-  const endTangent = { x: -signX, y: 0 };
-  const handle = Math.max(depth * 0.62, 36);
-  const outer = {
-    x: signX * (a + CUSHION_DEPTH_MM + depth * 0.28),
-    y: signY * (b + CUSHION_DEPTH_MM + depth * 0.28),
+  const outward = { x: -inwardNormal.x, y: -inwardNormal.y };
+  const axisTangent = { x: outward.y, y: -outward.x };
+  const radius = table.cornerLeatherRadiusMm;
+  const center = {
+    x: openingCenter.x + outward.x * table.cornerLeatherCenterOffsetMm,
+    y: openingCenter.y + outward.y * table.cornerLeatherCenterOffsetMm,
   };
-  const first = cubicBezier(
-    start,
-    {
-      x: start.x + startTangent.x * handle,
-      y: start.y + startTangent.y * handle,
-    },
-    {
-      x: outer.x + signX * handle * 0.35,
-      y: outer.y - signY * handle * 0.15,
-    },
-    outer,
-    Math.ceil(steps / 2),
+  const longEnd = {
+    x: center.x + axisTangent.x * radius,
+    y: center.y + axisTangent.y * radius,
+  };
+  const shortEnd = {
+    x: center.x - axisTangent.x * radius,
+    y: center.y - axisTangent.y * radius,
+  };
+  const railX = signX * (table.halfLengthMm + CUSHION_DEPTH_MM);
+  const railY = signY * (table.halfWidthMm + CUSHION_DEPTH_MM);
+  const longLip = { x: railX, y: longEnd.y - signY * 18 };
+  const shortLip = { x: shortEnd.x - signX * 18, y: railY };
+  const railTangentLong = { x: 0, y: signY };
+  const arcTangent = outward;
+  const shortApproach = { x: 0, y: signY };
+  const longJoin = joinCubic(
+    longLip,
+    railTangentLong,
+    longEnd,
+    arcTangent,
+    CORNER_LEATHER_JOIN_HANDLE_MM,
   );
-  const second = cubicBezier(
-    outer,
-    {
-      x: outer.x - signX * handle * 0.15,
-      y: outer.y + signY * handle * 0.35,
-    },
-    {
-      x: end.x - endTangent.x * handle,
-      y: end.y - endTangent.y * handle,
-    },
-    end,
-    Math.floor(steps / 2),
+  const arc = sampleOutwardSemicircle(
+    center,
+    longEnd,
+    shortEnd,
+    outward,
+    radius,
+    Math.max(steps, CORNER_LEATHER_ARC_STEPS),
   );
-  return [...first, ...second.slice(1)];
+  const shortJoin = joinCubic(
+    shortEnd,
+    { x: -arcTangent.x, y: -arcTangent.y },
+    shortLip,
+    shortApproach,
+    CORNER_LEATHER_JOIN_HANDLE_MM,
+  );
+  return [...longJoin, ...arc.slice(1), ...shortJoin.slice(1)];
+}
+
+function sampleOutwardSemicircle(
+  center: Vec2,
+  start: Vec2,
+  end: Vec2,
+  outward: Vec2,
+  radius: number,
+  steps: number,
+): Vec2[] {
+  const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
+  const apexAngle = Math.atan2(outward.y, outward.x);
+  let toApex = apexAngle - startAngle;
+  while (toApex > Math.PI) {
+    toApex -= Math.PI * 2;
+  }
+  while (toApex < -Math.PI) {
+    toApex += Math.PI * 2;
+  }
+  const sweep = toApex >= 0 ? Math.PI : -Math.PI;
+  const arc = sampleArc(center, radius, startAngle, startAngle + sweep, steps);
+  const last = arc[arc.length - 1];
+  if (distanceSq(last, end) > 0.25) {
+    return sampleArc(center, radius, startAngle, startAngle - sweep, steps);
+  }
+  return arc;
+}
+
+export function offsetContourByNormal(
+  path: Vec2[],
+  distanceMm: number,
+  awayFrom: Vec2,
+  endNormals?: readonly [Vec2, Vec2],
+): Vec2[] {
+  if (path.length === 0) {
+    return [];
+  }
+  const normals = consistentOutwardNormals(path, awayFrom);
+  if (endNormals && path.length > 1) {
+    const blend = Math.min(6, Math.floor(path.length / 4));
+    normals[0] = normalize(endNormals[0]);
+    normals[normals.length - 1] = normalize(endNormals[1]);
+    for (let i = 1; i <= blend; i += 1) {
+      const t = i / (blend + 1);
+      normals[i] = normalize({
+        x: endNormals[0].x * (1 - t) + normals[i].x * t,
+        y: endNormals[0].y * (1 - t) + normals[i].y * t,
+      });
+      const tail = normals.length - 1 - i;
+      normals[tail] = normalize({
+        x: endNormals[1].x * (1 - t) + normals[tail].x * t,
+        y: endNormals[1].y * (1 - t) + normals[tail].y * t,
+      });
+    }
+  }
+  return path.map((point, index) => ({
+    x: point.x + normals[index].x * distanceMm,
+    y: point.y + normals[index].y * distanceMm,
+  }));
+}
+
+export function leatherCapContour(
+  inner: Vec2[],
+  outer: Vec2[],
+  endOutwards?: readonly [Vec2, Vec2],
+  bandMm = 34,
+): Vec2[] {
+  const cappedOuter = outer.map((point) => ({ x: point.x, y: point.y }));
+  if (endOutwards && inner.length > 0 && cappedOuter.length > 0) {
+    const start = inner[0];
+    const end = inner[inner.length - 1];
+    const mid = inner[Math.floor(inner.length / 2)];
+    const longBody = Math.sign(mid.y - start.y) || 1;
+    const shortBody = Math.sign(mid.x - end.x) || 1;
+    for (const point of cappedOuter) {
+      if (endOutwards[0].x !== 0 && (point.y - start.y) * longBody < 0) {
+        point.y = start.y;
+      }
+      if (endOutwards[1].y !== 0 && (point.x - end.x) * shortBody < 0) {
+        point.x = end.x;
+      }
+    }
+    cappedOuter[0] = {
+      x: start.x + endOutwards[0].x * bandMm,
+      y: start.y + endOutwards[0].y * bandMm,
+    };
+    cappedOuter[cappedOuter.length - 1] = {
+      x: end.x + endOutwards[1].x * bandMm,
+      y: end.y + endOutwards[1].y * bandMm,
+    };
+  }
+  const ring = [...inner];
+  if (endOutwards) {
+    appendPoints(ring, [cappedOuter[cappedOuter.length - 1]]);
+  }
+  appendPoints(ring, [...cappedOuter].reverse());
+  if (endOutwards) {
+    appendPoints(ring, [inner[0]]);
+  }
+  return ring;
+}
+
+function consistentOutwardNormals(path: Vec2[], awayFrom: Vec2): Vec2[] {
+  const normals = path.map((point, index) => {
+    const prev = path[Math.max(index - 1, 0)];
+    const next = path[Math.min(index + 1, path.length - 1)];
+    return normalize({ x: next.y - prev.y, y: -(next.x - prev.x) });
+  });
+  const mid = Math.floor(path.length / 2);
+  const seed =
+    (path[mid].x - awayFrom.x) * normals[mid].x + (path[mid].y - awayFrom.y) * normals[mid].y < 0
+      ? -1
+      : 1;
+  const oriented = normals.map((normal) => ({ x: normal.x * seed, y: normal.y * seed }));
+  for (let i = 1; i < oriented.length; i += 1) {
+    if (oriented[i].x * oriented[i - 1].x + oriented[i].y * oriented[i - 1].y < 0) {
+      oriented[i] = { x: -oriented[i].x, y: -oriented[i].y };
+    }
+  }
+  return oriented;
+}
+
+function appendPoints(target: Vec2[], points: readonly Vec2[]): void {
+  for (const point of points) {
+    const prev = target[target.length - 1];
+    if (!prev || Math.hypot(prev.x - point.x, prev.y - point.y) > 0.05) {
+      target.push({ x: point.x, y: point.y });
+    }
+  }
 }
 
 function samplePocketEllipse(

@@ -21,6 +21,9 @@ export const DEFAULT_CORNER_SLATE_CUT_RADIUS_MM = 48;
 export const DEFAULT_SIDE_SLATE_CUT_RADIUS_MM = 52;
 export const DEFAULT_CORNER_SLATE_CUT_DEPTH_MM = 40;
 export const DEFAULT_SIDE_SLATE_CUT_DEPTH_MM = 46;
+/** Visual trial values for the corner leather mouth. Not measured. */
+export const DEFAULT_CORNER_LEATHER_RADIUS_MM = 48;
+export const DEFAULT_CORNER_LEATHER_CENTER_OFFSET_MM = 42;
 export const DEFAULT_BALL_FRICTION = 0.06;
 export const DEFAULT_BALL_RESTITUTION = 0.95;
 export const THROW_MODEL_VERSION = "cit-sit-v1";

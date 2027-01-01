@@ -154,6 +154,12 @@ export function overlayTableInput(
         slate_cut_depth_mm:
           overlay.pockets?.corner?.slate_cut_depth_mm ??
           base.pockets?.corner?.slate_cut_depth_mm,
+        leather_radius_mm:
+          overlay.pockets?.corner?.leather_radius_mm ??
+          base.pockets?.corner?.leather_radius_mm,
+        leather_center_offset_mm:
+          overlay.pockets?.corner?.leather_center_offset_mm ??
+          base.pockets?.corner?.leather_center_offset_mm,
       },
       side: {
         mouth_width: overlay.pockets?.side?.mouth_width ?? base.pockets?.side?.mouth_width,

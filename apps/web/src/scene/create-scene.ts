@@ -29,6 +29,7 @@ export function createTableScene(
   runtime: RuntimeConfig,
 ): TableScene & {
   setOverlayVisible: (visible: boolean, focus?: OverlayFocus) => void;
+  setReviewVisibility: (options: { hideNet?: boolean; hideShade?: boolean }) => void;
 } {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#16110e");
@@ -138,6 +139,16 @@ export function createTableScene(
         scene.add(overlay);
       }
       overlay.visible = visible;
+    },
+    setReviewVisibility: ({ hideNet = false, hideShade = false }) => {
+      furniture.traverse((node) => {
+        if (node.name === "pocket-net") {
+          node.visible = !hideNet;
+        }
+        if (node.name === "contact-shade") {
+          node.visible = !hideShade;
+        }
+      });
     },
     rebuildTable,
     setEnvironment: (texture) => {

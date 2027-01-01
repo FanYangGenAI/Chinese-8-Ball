@@ -1,6 +1,8 @@
 import {
   CUSHION_DEPTH_MM,
   cushionLoftOffset,
+  leatherCapContour,
+  offsetContourByNormal,
   pocketProfileById,
   quarterCushionNosePaths,
   type PocketProfile,
@@ -64,19 +66,72 @@ export function createQuarterPocketTable(
     root.add(mesh);
   }
   const woodShape = quarterWoodShape(runtime, railX, railY, corner, side, xMin);
-  root.add(createWoodRails(materials.wood, clothZ, railHeight, woodShape));
-  root.add(createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(side)));
-  root.add(createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(corner)));
-  root.add(createLeatherWall(corner, clothZ, railHeight, materials.leather));
-  root.add(createLeatherWall(side, clothZ, railHeight, materials.leather));
+  const wood = createWoodRails(materials.wood, clothZ, railHeight, woodShape);
+  wood.name = "wood-rails";
+  root.add(wood);
+  const sideCap = createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(side));
+  sideCap.name = "side-leather-cap";
+  root.add(sideCap);
+  const cornerCap = createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(corner));
+  cornerCap.name = "corner-leather-cap";
+  root.add(cornerCap);
+  const cornerWall = createLeatherWall(corner, clothZ, railHeight, materials.leather);
+  cornerWall.name = "corner-leather-wall";
+  root.add(cornerWall);
+  const sideWall = createLeatherWall(side, clothZ, railHeight, materials.leather);
+  sideWall.name = "side-leather-wall";
+  root.add(sideWall);
+  root.add(createCornerThroatCloth(corner, clothZ, railHeight, materials.cloth));
+  const longJawIndex =
+    Math.hypot(
+      corner.jawArcs[0][0].x - corner.leatherContour[0].x,
+      corner.jawArcs[0][0].y - corner.leatherContour[0].y,
+    ) <=
+    Math.hypot(
+      corner.jawArcs[1][0].x - corner.leatherContour[0].x,
+      corner.jawArcs[1][0].y - corner.leatherContour[0].y,
+    )
+      ? 0
+      : 1;
+  const shortJawIndex = longJawIndex === 0 ? 1 : 0;
+  const longReach = nearestContourIndex(
+    corner.jawArcs[longJawIndex][corner.jawArcs[longJawIndex].length - 1],
+    corner.leatherContour,
+  );
+  const shortReach = nearestContourIndex(
+    corner.jawArcs[shortJawIndex][corner.jawArcs[shortJawIndex].length - 1],
+    corner.leatherContour,
+  );
+  root.add(
+    createJawWrap(
+      corner.jawArcs[longJawIndex],
+      corner.leatherContour.slice(0, Math.min(corner.leatherContour.length, longReach + 10)),
+      clothZ,
+      railHeight,
+      materials.cloth,
+    ),
+  );
+  root.add(
+    createJawWrap(
+      corner.jawArcs[shortJawIndex],
+      corner.leatherContour.slice(Math.max(0, shortReach - 9)),
+      clothZ,
+      railHeight,
+      materials.cloth,
+    ),
+  );
   const cornerNet = createPocketNet(corner, clothZ, materials.net);
   cornerNet.name = "pocket-net";
   const sideNet = createPocketNet(side, clothZ, materials.net);
   sideNet.name = "pocket-net";
   root.add(cornerNet);
   root.add(sideNet);
-  root.add(createContactShade(corner, clothZ));
-  root.add(createContactShade(side, clothZ));
+  const cornerShade = createContactShade(corner, clothZ);
+  cornerShade.name = "contact-shade";
+  const sideShade = createContactShade(side, clothZ);
+  sideShade.name = "contact-shade";
+  root.add(cornerShade);
+  root.add(sideShade);
   assertQuarterMeshIntegrity(root);
   return root;
 }
@@ -311,18 +366,155 @@ function quarterWoodShape(
 
 function localLeatherShape(profile: PocketProfile): THREE.Shape {
   const inner = profile.leatherContour;
-  const origin = {
-    x: profile.openingCenter.x - profile.inwardNormal.x * CUSHION_DEPTH_MM,
-    y: profile.openingCenter.y - profile.inwardNormal.y * CUSHION_DEPTH_MM,
+  const clothSide = {
+    x: profile.openingCenter.x + profile.inwardNormal.x * 80,
+    y: profile.openingCenter.y + profile.inwardNormal.y * 80,
   };
-  const outer = inner.map((point) => {
-    const dir = normalize({ x: point.x - origin.x, y: point.y - origin.y });
-    return {
-      x: point.x + dir.x * LEATHER_BAND_MM,
-      y: point.y + dir.y * LEATHER_BAND_MM,
+  const endOutwards =
+    profile.kind === "corner"
+      ? ([
+          {
+            x: profile.openingCenter.x >= 0 ? 1 : -1,
+            y: 0,
+          },
+          {
+            x: 0,
+            y: profile.openingCenter.y >= 0 ? 1 : -1,
+          },
+        ] as const)
+      : undefined;
+  const outer = offsetContourByNormal(inner, LEATHER_BAND_MM, clothSide, endOutwards);
+  return shapeFrom(leatherCapContour(inner, outer, endOutwards, LEATHER_BAND_MM));
+}
+
+function nearestContourIndex(point: Vec2, contour: readonly Vec2[]): number {
+  let best = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < contour.length; i += 1) {
+    const distance = Math.hypot(contour[i].x - point.x, contour[i].y - point.y);
+    if (distance < bestDistance) {
+      best = i;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+function createJawWrap(
+  arc: Vec2[],
+  leatherSlice: Vec2[],
+  clothZ: number,
+  railHeight: number,
+  material: THREE.Material,
+): THREE.Mesh {
+  const samples = 24;
+  const outer = resamplePath(arc, samples);
+  const aligned =
+    Math.hypot(leatherSlice[0].x - outer[0].x, leatherSlice[0].y - outer[0].y) <=
+    Math.hypot(
+      leatherSlice[leatherSlice.length - 1].x - outer[0].x,
+      leatherSlice[leatherSlice.length - 1].y - outer[0].y,
+    )
+      ? leatherSlice
+      : [...leatherSlice].reverse();
+  const inner = resamplePath(aligned, samples);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const top = clothZ + railHeight * 0.42;
+  for (let i = 0; i < samples; i += 1) {
+    const t = i / Math.max(samples - 1, 1);
+    const jawPoint = outer[i];
+    const leatherPoint = inner[i];
+    const start = {
+      x: jawPoint.x + (leatherPoint.x - jawPoint.x) * 0.12,
+      y: jawPoint.y + (leatherPoint.y - jawPoint.y) * 0.12,
     };
-  });
-  return shapeFrom([...inner, ...[...outer].reverse()]);
+    const mid = {
+      x: jawPoint.x + (leatherPoint.x - jawPoint.x) * 0.62,
+      y: jawPoint.y + (leatherPoint.y - jawPoint.y) * 0.62,
+    };
+    positions.push(start.x, start.y, top);
+    positions.push(mid.x, mid.y, clothZ + railHeight * 0.16);
+    positions.push(leatherPoint.x, leatherPoint.y, clothZ - 0.6);
+    uvs.push(t, 1, t, 0.5, t, 0);
+  }
+  const stride = 3;
+  for (let i = 0; i < samples - 1; i += 1) {
+    const a = i * stride;
+    addQuad(indices, a, a + 1, a + stride + 1, a + stride);
+    addQuad(indices, a + 1, a + 2, a + stride + 2, a + stride + 1);
+  }
+  const mesh = meshFrom(positions, indices, uvs, material);
+  mesh.name = "corner-jaw-wrap";
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  const wrapMaterial = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone();
+  wrapMaterial.side = THREE.DoubleSide;
+  mesh.material = wrapMaterial;
+  return mesh;
+}
+
+function createCornerThroatCloth(
+  profile: PocketProfile,
+  clothZ: number,
+  railHeight: number,
+  material: THREE.Material,
+): THREE.Mesh {
+  const clothSide = {
+    x: profile.openingCenter.x + profile.inwardNormal.x * 80,
+    y: profile.openingCenter.y + profile.inwardNormal.y * 80,
+  };
+  const leather = profile.leatherContour;
+  const facing = offsetContourByNormal(leather, -7, clothSide);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const top = clothZ + railHeight * 0.55;
+  for (let i = 0; i < leather.length; i += 1) {
+    positions.push(facing[i].x, facing[i].y, top);
+    positions.push(leather[i].x, leather[i].y, clothZ - 1.4);
+    uvs.push(i / Math.max(leather.length - 1, 1), 1, i / Math.max(leather.length - 1, 1), 0);
+  }
+  for (let i = 0; i < leather.length - 1; i += 1) {
+    const a = i * 2;
+    addQuad(indices, a, a + 2, a + 3, a + 1);
+  }
+  const mesh = meshFrom(positions, indices, uvs, material);
+  mesh.name = "corner-throat-cloth";
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function resamplePath(path: Vec2[], count: number): Vec2[] {
+  if (path.length === 0 || count <= 1) {
+    return path.map((point) => ({ x: point.x, y: point.y }));
+  }
+  const lengths = [0];
+  for (let i = 1; i < path.length; i += 1) {
+    lengths.push(
+      lengths[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y),
+    );
+  }
+  const total = lengths[lengths.length - 1] || 1;
+  const points: Vec2[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const target = (total * i) / (count - 1);
+    let cursor = 1;
+    while (cursor < lengths.length - 1 && lengths[cursor] < target) {
+      cursor += 1;
+    }
+    const start = path[cursor - 1];
+    const end = path[cursor];
+    const span = lengths[cursor] - lengths[cursor - 1] || 1;
+    const t = (target - lengths[cursor - 1]) / span;
+    points.push({
+      x: start.x + (end.x - start.x) * t,
+      y: start.y + (end.y - start.y) * t,
+    });
+  }
+  return points;
 }
 
 function createWoodRails(
@@ -399,22 +591,19 @@ function createLeatherWall(
   const uvs: number[] = [];
   const indices: number[] = [];
   const top = clothZ + railHeight + 8.1 + LEATHER_THICKNESS_MM;
+  const clothSide = {
+    x: profile.openingCenter.x + profile.inwardNormal.x * 80,
+    y: profile.openingCenter.y + profile.inwardNormal.y * 80,
+  };
+  const innerPath = offsetContourByNormal(path, -0.6, clothSide);
   let distance = 0;
   for (let i = 0; i < path.length; i += 1) {
     if (i > 0) {
       distance += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
     }
-    const inward = profile.inwardNormal;
-    positions.push(
-      path[i].x + inward.x * 0.4,
-      path[i].y + inward.y * 0.4,
-      top,
-    );
-    positions.push(
-      path[i].x + inward.x * 0.4,
-      path[i].y + inward.y * 0.4,
-      clothZ - 2,
-    );
+    const inner = innerPath[i];
+    positions.push(inner.x, inner.y, top);
+    positions.push(inner.x, inner.y, clothZ - 2);
     uvs.push(distance / 70, 1, distance / 70, 0);
   }
   for (let i = 0; i < path.length - 1; i += 1) {
@@ -432,55 +621,92 @@ function createPocketNet(
   clothZ: number,
   material: THREE.Material,
 ): THREE.Mesh {
-  const mouth = profile.netMouthContour;
+  const mouth = resampleClosedPath(profile.netMouthContour, 72);
   const hang = {
-    x: profile.openingCenter.x - profile.inwardNormal.x * 22,
-    y: profile.openingCenter.y - profile.inwardNormal.y * 22,
+    x: profile.openingCenter.x - profile.inwardNormal.x * 18,
+    y: profile.openingCenter.y - profile.inwardNormal.y * 18,
   };
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const rings = 9;
+  const rings = 10;
   const slateBottomZ = clothZ - CLOTH_WRAP_MM;
   const leatherBottomZ = clothZ - 2;
   const bottomZ = clothZ - 118;
+  const exitRadius = 28;
+  const circle = alignedExitCircle(mouth, hang, exitRadius);
+  const mouthArcs = cumulativeArcLengths(mouth);
   for (let ring = 0; ring <= rings; ring += 1) {
     const t = ring / rings;
-    const shrink = 1 - t * 0.26;
+    const blend = t * t * (3 - 2 * t);
     for (let i = 0; i < mouth.length; i += 1) {
-      const point = mouth[i];
-      const topZ = netMouthTopZ(point, profile, slateBottomZ, leatherBottomZ);
-      const z = topZ + (bottomZ - topZ) * t;
+      const top = mouth[i];
+      const exit = circle[i];
+      const topZ = netMouthTopZ(top, profile, slateBottomZ, leatherBottomZ);
       positions.push(
-        hang.x + (point.x - hang.x) * shrink,
-        hang.y + (point.y - hang.y) * shrink,
-        z,
+        top.x + (exit.x - top.x) * blend,
+        top.y + (exit.y - top.y) * blend,
+        topZ + (bottomZ - topZ) * t,
       );
-      uvs.push(i / Math.max(mouth.length - 1, 1), t);
+      uvs.push(mouthArcs[i] / 34, ((topZ - bottomZ) * t) / 34);
     }
   }
   const stride = mouth.length;
   for (let ring = 0; ring < rings; ring += 1) {
-    for (let i = 0; i < stride - 1; i += 1) {
+    for (let i = 0; i < stride; i += 1) {
+      const next = (i + 1) % stride;
       addQuad(
         indices,
         ring * stride + i,
-        ring * stride + i + 1,
-        (ring + 1) * stride + i + 1,
+        ring * stride + next,
+        (ring + 1) * stride + next,
         (ring + 1) * stride + i,
       );
     }
   }
-  const bottomCenter = positions.length / 3;
-  positions.push(hang.x, hang.y, bottomZ + 6);
-  uvs.push(0.5, 1);
-  const bottomRing = rings * stride;
-  for (let i = 0; i < stride - 1; i += 1) {
-    indices.push(bottomRing + i, bottomRing + i + 1, bottomCenter);
-  }
   const mesh = meshFrom(positions, indices, uvs, material);
   mesh.castShadow = true;
   return mesh;
+}
+
+function resampleClosedPath(path: Vec2[], count: number): Vec2[] {
+  const open =
+    path.length > 1 &&
+    Math.hypot(path[0].x - path[path.length - 1].x, path[0].y - path[path.length - 1].y) < 0.05
+      ? path.slice(0, -1)
+      : path;
+  const closed = [...open, open[0]];
+  return resamplePath(closed, count + 1).slice(0, count);
+}
+
+function cumulativeArcLengths(path: Vec2[]): number[] {
+  const lengths = [0];
+  for (let i = 1; i < path.length; i += 1) {
+    lengths.push(
+      lengths[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y),
+    );
+  }
+  lengths.push(
+    lengths[lengths.length - 1] +
+      Math.hypot(path[0].x - path[path.length - 1].x, path[0].y - path[path.length - 1].y),
+  );
+  return lengths;
+}
+
+function alignedExitCircle(mouth: Vec2[], hang: Vec2, radius: number): Vec2[] {
+  const startAngle = Math.atan2(mouth[0].y - hang.y, mouth[0].x - hang.x);
+  const area = mouth.reduce((sum, point, index) => {
+    const next = mouth[(index + 1) % mouth.length];
+    return sum + point.x * next.y - next.x * point.y;
+  }, 0);
+  const direction = area >= 0 ? 1 : -1;
+  return mouth.map((_, index) => {
+    const angle = startAngle + direction * ((Math.PI * 2 * index) / mouth.length);
+    return {
+      x: hang.x + Math.cos(angle) * radius,
+      y: hang.y + Math.sin(angle) * radius,
+    };
+  });
 }
 
 function createContactShade(profile: PocketProfile, clothZ: number): THREE.Mesh {

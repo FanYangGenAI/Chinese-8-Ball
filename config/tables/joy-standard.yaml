@@ -28,6 +28,9 @@ table:
     jaw_style: rounded
     jaw_radius_mm: 15
     measured: false
+    corner:
+      leather_radius_mm: 48
+      leather_center_offset_mm: 42
   balls:
     diameter: 57.15
   physics:

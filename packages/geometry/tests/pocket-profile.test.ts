@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { pocketAimPoint } from "../src/pockets.js";
 import {
   CUSHION_DEPTH_MM,
+  leatherCapContour,
+  offsetContourByNormal,
   pocketProfileById,
   pocketProfiles,
   renderNoseMatchesJawContour,
@@ -136,7 +138,98 @@ describe("shared pocket profiles", () => {
     const startTangent = { x: next.x - start.x, y: next.y - start.y };
     const endTangent = { x: end.x - prev.x, y: end.y - prev.y };
     expect(Math.abs(startTangent.x) / Math.hypot(startTangent.x, startTangent.y)).toBeLessThan(0.2);
-    expect(Math.abs(endTangent.y) / Math.hypot(endTangent.x, endTangent.y)).toBeLessThan(0.2);
+    expect(Math.abs(endTangent.x) / Math.hypot(endTangent.x, endTangent.y)).toBeLessThan(0.2);
+  });
+
+  it("builds the corner leather mouth as a compact pocket-axis semicircle", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const outward = { x: -corner.inwardNormal.x, y: -corner.inwardNormal.y };
+    const center = {
+      x: corner.openingCenter.x + outward.x * DEFAULT_TABLE.cornerLeatherCenterOffsetMm,
+      y: corner.openingCenter.y + outward.y * DEFAULT_TABLE.cornerLeatherCenterOffsetMm,
+    };
+    const apex = corner.leatherContour.reduce((best, point) => {
+      const depth =
+        (point.x - corner.openingCenter.x) * outward.x +
+        (point.y - corner.openingCenter.y) * outward.y;
+      const bestDepth =
+        (best.x - corner.openingCenter.x) * outward.x +
+        (best.y - corner.openingCenter.y) * outward.y;
+      return depth > bestDepth ? point : best;
+    });
+    const apexDepth =
+      (apex.x - corner.openingCenter.x) * outward.x +
+      (apex.y - corner.openingCenter.y) * outward.y;
+    expect(apexDepth).toBeGreaterThan(86);
+    expect(apexDepth).toBeLessThan(94);
+    expect(
+      Math.abs(
+        Math.hypot(apex.x - center.x, apex.y - center.y) - DEFAULT_TABLE.cornerLeatherRadiusMm,
+      ),
+    ).toBeLessThan(1.5);
+
+    let maxTurnDeg = 0;
+    let maxTurnIndex = 0;
+    for (let i = 1; i < corner.leatherContour.length - 1; i += 1) {
+      const prev = corner.leatherContour[i - 1];
+      const point = corner.leatherContour[i];
+      const next = corner.leatherContour[i + 1];
+      const ax = point.x - prev.x;
+      const ay = point.y - prev.y;
+      const bx = next.x - point.x;
+      const by = next.y - point.y;
+      const mag = Math.hypot(ax, ay) * Math.hypot(bx, by);
+      const cosine = Math.min(1, Math.max(-1, (ax * bx + ay * by) / mag));
+      const turn = (Math.acos(cosine) * 180) / Math.PI;
+      if (turn > maxTurnDeg) {
+        maxTurnDeg = turn;
+        maxTurnIndex = i;
+      }
+    }
+    expect(maxTurnDeg).toBeLessThan(16);
+  });
+
+  it("offsets the corner leather outer edge away from the cloth and squares both ends", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const clothSide = {
+      x: corner.openingCenter.x + corner.inwardNormal.x * 80,
+      y: corner.openingCenter.y + corner.inwardNormal.y * 80,
+    };
+    const endOutwards = [
+      { x: 1, y: 0 },
+      { x: 0, y: 1 },
+    ] as const;
+    const outer = offsetContourByNormal(
+      corner.leatherContour,
+      34,
+      clothSide,
+      endOutwards,
+    );
+    expect(outer).toHaveLength(corner.leatherContour.length);
+    expectClose(outer[0].x, corner.leatherContour[0].x + 34);
+    expectClose(outer[0].y, corner.leatherContour[0].y);
+    expectClose(outer[outer.length - 1].x, corner.leatherContour[corner.leatherContour.length - 1].x);
+    expectClose(outer[outer.length - 1].y, corner.leatherContour[corner.leatherContour.length - 1].y + 34);
+    let maxStep = 0;
+    for (let i = 0; i < outer.length; i += 1) {
+      const inner = corner.leatherContour[i];
+      expect(
+        Math.hypot(outer[i].x - clothSide.x, outer[i].y - clothSide.y),
+      ).toBeGreaterThan(Math.hypot(inner.x - clothSide.x, inner.y - clothSide.y) + 12);
+      if (i > 0) {
+        maxStep = Math.max(
+          maxStep,
+          Math.hypot(outer[i].x - outer[i - 1].x, outer[i].y - outer[i - 1].y),
+        );
+      }
+    }
+    expect(maxStep).toBeLessThan(12);
+    const ring = leatherCapContour(corner.leatherContour, outer, endOutwards, 34);
+    expect(ring.length).toBeGreaterThan(corner.leatherContour.length + outer.length);
+    const start = corner.leatherContour[0];
+    const end = corner.leatherContour[corner.leatherContour.length - 1];
+    expect(Math.min(...ring.map((point) => point.y))).toBeGreaterThan(start.y - 8);
+    expect(Math.min(...ring.map((point) => point.x))).toBeGreaterThan(end.x - 8);
   });
 
   it("closes the net mouth with slate, leather, and side transitions", () => {

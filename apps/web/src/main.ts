@@ -61,7 +61,10 @@ let inspect:
   | "side-cue-stance"
   | "overlay-corner"
   | "overlay-side"
-  | null = "corner-top";
+  | "corner-ortho-solid"
+  | "corner-ortho-net"
+  | "corner-angle-ball"
+  | null = "corner-ortho-solid";
 const tableScene = createTableScene(runtime);
 const initialShot = shotGeometry(
   LAYOUT.object,
@@ -280,6 +283,9 @@ function renderInspect(): void {
     return;
   }
   const items: Array<{ id: NonNullable<typeof inspect>; label: string }> = [
+    { id: "corner-ortho-solid", label: "角袋正交无网" },
+    { id: "corner-ortho-net", label: "角袋正交带网" },
+    { id: "corner-angle-ball", label: "角袋45度带球" },
     { id: "corner-top", label: "角袋正俯视" },
     { id: "corner-natural", label: "角袋自然站立" },
     { id: "corner-low", label: "角袋低视角" },
@@ -384,7 +390,7 @@ function refreshBalls(): void {
 }
 
 function inspectBallPose(): { x: number; y: number } | null {
-  if (inspect === "corner-ball") {
+  if (inspect === "corner-ball" || inspect === "corner-angle-ball") {
     const pocket = pocketProfileById("top-right", runtime.table);
     return {
       x: pocket.openingCenter.x + pocket.inwardNormal.x * 92,
@@ -445,10 +451,14 @@ function inspectStanceLayout(): {
 function render(): void {
   const overlayFocus =
     inspect === "overlay-corner" ? "corner" : inspect === "overlay-side" ? "side" : null;
-  const activeCamera = overlayFocus ? overlayCamera : camera;
+  const orthoCorner =
+    inspect === "corner-ortho-solid" || inspect === "corner-ortho-net";
+  const activeCamera = overlayFocus || orthoCorner ? overlayCamera : camera;
   const stanceLayout = inspectStanceLayout();
   if (overlayFocus) {
     applyOverlayCamera(overlayCamera, runtime, overlayFocus);
+  } else if (orthoCorner) {
+    applyCornerReviewCamera(overlayCamera, runtime);
   } else if (stanceLayout) {
     const cueSide = inspect === "corner-cue-stance" || inspect === "side-cue-stance";
     const pocket = pocketProfileById(stanceLayout.pocketId, runtime.table);
@@ -482,6 +492,11 @@ function render(): void {
     applyObservationCamera(camera, runtime, view, LAYOUT);
   }
   tableScene.setOverlayVisible(Boolean(overlayFocus), overlayFocus ?? "corner");
+  tableScene.setReviewVisibility({
+    hideNet: inspect === "corner-ortho-solid",
+    hideShade: inspect === "corner-ortho-solid",
+  });
+  rendererA.shadowMap.enabled = inspect !== "corner-ortho-solid";
   rendererA.render(tableScene.scene, activeCamera);
   updateHud();
 }
@@ -507,6 +522,26 @@ function applyOverlayCamera(
   targetCamera.up.set(0, 1, 0);
   targetCamera.position.set(center.x, center.y, clothZ + 1200);
   targetCamera.lookAt(center.x, center.y, clothZ);
+  targetCamera.updateProjectionMatrix();
+}
+
+function applyCornerReviewCamera(
+  targetCamera: THREE.OrthographicCamera,
+  current: RuntimeConfig,
+): void {
+  const clothZ = current.table.clothFromFloorMm;
+  const pocket = pocketProfileById("top-right", current.table);
+  const aspect = camera.aspect || 1;
+  const halfHeight = 168;
+  targetCamera.left = -halfHeight * aspect;
+  targetCamera.right = halfHeight * aspect;
+  targetCamera.top = halfHeight;
+  targetCamera.bottom = -halfHeight;
+  targetCamera.near = 1;
+  targetCamera.far = 20000;
+  targetCamera.up.set(0, 1, 0);
+  targetCamera.position.set(pocket.openingCenter.x + 18, pocket.openingCenter.y + 18, clothZ + 1200);
+  targetCamera.lookAt(pocket.openingCenter.x + 18, pocket.openingCenter.y + 18, clothZ);
   targetCamera.updateProjectionMatrix();
 }
 
@@ -540,6 +575,10 @@ function applyInspectCamera(
       current.player.eyeHeightMm,
     );
     targetCamera.lookAt(aim.x, aim.y, clothZ + 8);
+  } else if (mode === "corner-angle-ball") {
+    targetCamera.fov = 34;
+    targetCamera.position.set(aim.x - 210, aim.y - 210, clothZ + 300);
+    targetCamera.lookAt(aim.x, aim.y, clothZ + 4);
   } else if (mode.endsWith("natural") || mode.endsWith("ball")) {
     targetCamera.fov = 32;
     targetCamera.position.set(aim.x - 240, aim.y - 300, clothZ + 520);

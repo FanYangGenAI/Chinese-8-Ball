@@ -4,6 +4,8 @@ import {
   DEFAULT_BALL_RESTITUTION,
   DEFAULT_CUSHION_NOSE_FALLBACK_MM,
   DEFAULT_CUSHION_TOP_MM,
+  DEFAULT_CORNER_LEATHER_CENTER_OFFSET_MM,
+  DEFAULT_CORNER_LEATHER_RADIUS_MM,
   DEFAULT_CORNER_SLATE_CUT_DEPTH_MM,
   DEFAULT_CORNER_SLATE_CUT_RADIUS_MM,
   DEFAULT_JAW_RADIUS_MM,
@@ -51,6 +53,8 @@ export type TableConfig = {
   sideSlateCutRadiusMm: number;
   cornerSlateCutDepthMm: number;
   sideSlateCutDepthMm: number;
+  cornerLeatherRadiusMm: number;
+  cornerLeatherCenterOffsetMm: number;
   slateCutSource: "estimated" | "measured";
   ballFriction: number;
   ballRestitution: number;
@@ -100,6 +104,8 @@ export type TableConfigInput = {
       jaw_radius_mm?: unknown;
       slate_cut_radius_mm?: unknown;
       slate_cut_depth_mm?: unknown;
+      leather_radius_mm?: unknown;
+      leather_center_offset_mm?: unknown;
     };
     side?: {
       mouth_width?: unknown;
@@ -316,6 +322,18 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     20,
     80,
   );
+  const cornerLeatherRadius = positiveNumber(
+    source.pockets?.corner?.leather_radius_mm,
+    DEFAULT_CORNER_LEATHER_RADIUS_MM,
+    30,
+    80,
+  );
+  const cornerLeatherOffset = positiveNumber(
+    source.pockets?.corner?.leather_center_offset_mm,
+    DEFAULT_CORNER_LEATHER_CENTER_OFFSET_MM,
+    10,
+    80,
+  );
   const friction = positiveNumber(
     source.physics?.ball_friction,
     DEFAULT_BALL_FRICTION,
@@ -376,6 +394,8 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     sideSlateRadius.fallbackUsed ||
     cornerSlateDepth.fallbackUsed ||
     sideSlateDepth.fallbackUsed ||
+    cornerLeatherRadius.fallbackUsed ||
+    cornerLeatherOffset.fallbackUsed ||
     noseFallback.fallbackUsed ||
     jawRadius.fallbackUsed ||
     friction.fallbackUsed ||
@@ -411,6 +431,8 @@ export function resolveTableConfig(input: TableConfigInput = {}): TableConfig {
     sideSlateCutRadiusMm: sideSlateRadius.value,
     cornerSlateCutDepthMm: cornerSlateDepth.value,
     sideSlateCutDepthMm: sideSlateDepth.value,
+    cornerLeatherRadiusMm: cornerLeatherRadius.value,
+    cornerLeatherCenterOffsetMm: cornerLeatherOffset.value,
     slateCutSource: source.pockets?.measured === true ? "measured" : "estimated",
     ballFriction: friction.value,
     ballRestitution: restitution.value,
