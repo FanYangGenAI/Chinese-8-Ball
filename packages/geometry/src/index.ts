@@ -72,6 +72,12 @@ export {
 export type { LayoutIssue, LayoutLegality } from "./legality.js";
 export { explainShot, simulateStroke } from "./shot-sim.js";
 export type { RevealPhysics, ShotExplanation } from "./shot-sim.js";
+export { estimatePocketResult, pottingWindow } from "./potting-window.js";
+export type {
+  EstimatePocketKind,
+  EstimatePocketResult,
+  PottingWindow,
+} from "./potting-window.js";
 export {
   DEFAULT_STROKE,
   applyThrow,

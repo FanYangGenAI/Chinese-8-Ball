@@ -8,6 +8,10 @@ export type OverlayState = {
   object: Vec2;
   pocketAim: Vec2;
   pocketOpening: Vec2 | null;
+  windowLeftEnd: Vec2 | null;
+  windowRightEnd: Vec2 | null;
+  estimatePathEnd: Vec2 | null;
+  estimateHitPoint: Vec2 | null;
   showEstimateGhost: boolean;
   showBlindMarker: boolean;
   showTrueGhost: boolean;
@@ -72,6 +76,14 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
   const trueAimLine = makeLine("#ff9a1f");
   const estimateAimLine = makeLine("#1eb6ff");
   const errorLine = makeLine("#ff8f8f");
+  const windowLeftLine = makeLine("#9dffb0");
+  const windowRightLine = makeLine("#9dffb0");
+  const estimatePathLine = makeLine("#7ad7ff");
+  const hitMarker = new THREE.Mesh(
+    new THREE.SphereGeometry(8, 16, 12),
+    new THREE.MeshBasicMaterial({ color: "#7ad7ff" }),
+  );
+  hitMarker.name = "estimate-hit-marker";
   const targetPocket = new THREE.Mesh(
     new THREE.RingGeometry(70, 96, 48),
     new THREE.MeshBasicMaterial({
@@ -94,6 +106,10 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
     trueAimLine,
     estimateAimLine,
     errorLine,
+    windowLeftLine,
+    windowRightLine,
+    estimatePathLine,
+    hitMarker,
     targetPocket,
   );
 
@@ -148,6 +164,35 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
         state.trueGhost ?? state.cue,
         ballCenterZMm + 2.2,
       );
+      setLine(
+        windowLeftLine,
+        helpers && Boolean(state.windowLeftEnd),
+        state.object,
+        state.windowLeftEnd ?? state.object,
+        ballCenterZMm + 2.6,
+      );
+      setLine(
+        windowRightLine,
+        helpers && Boolean(state.windowRightEnd),
+        state.object,
+        state.windowRightEnd ?? state.object,
+        ballCenterZMm + 2.6,
+      );
+      setLine(
+        estimatePathLine,
+        helpers && Boolean(state.estimatePathEnd),
+        state.object,
+        state.estimatePathEnd ?? state.object,
+        ballCenterZMm + 3,
+      );
+      hitMarker.visible = helpers && Boolean(state.estimateHitPoint);
+      if (state.estimateHitPoint) {
+        hitMarker.position.set(
+          state.estimateHitPoint.x,
+          state.estimateHitPoint.y,
+          ballCenterZMm,
+        );
+      }
     },
     dispose: () => {
       group.traverse((node) => {

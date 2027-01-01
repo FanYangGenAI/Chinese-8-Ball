@@ -228,6 +228,14 @@ label.slider strong,
   background: #ff9a1f;
 }
 
+.swatch.window {
+  background: #9dffb0;
+}
+
+.swatch.hit {
+  background: #7ad7ff;
+}
+
 .summary {
   margin: 0 0 14px;
   padding: 10px;

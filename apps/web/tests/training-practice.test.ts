@@ -6,6 +6,7 @@ import {
   DRAW_CUT_CAP_DEG,
   bandContains,
   formatOptionalDeg,
+  formatPocketConclusion,
   formatThicknessConclusion,
   layoutLegality,
   layoutTruth,
@@ -61,6 +62,12 @@ describe("practice layout, placement, and reveal", () => {
   it("does not render an undefined direction angle as zero", () => {
     expect(formatOptionalDeg(null)).toBe("未定义");
     expect(formatOptionalDeg(0)).toBe("0.00°");
+  });
+
+  it("explains pocket results in Chinese", () => {
+    expect(formatPocketConclusion("pot")).toBe("可以进球：目标球会从两帮之间进入袋口");
+    expect(formatPocketConclusion("jaw")).toBe("不能进球：目标球会碰到袋口帮");
+    expect(formatPocketConclusion("miss-pocket")).toBe("不能进球：目标球会偏出袋口");
   });
 
   it("explains thickness in Chinese", () => {

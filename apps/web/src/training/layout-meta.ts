@@ -150,6 +150,25 @@ export function formatThicknessConclusion(
   return thicknessDelta > 0 ? "偏厚：这杆比正确瞄准更厚" : "偏薄：这杆比正确瞄准更薄";
 }
 
+export function formatPocketConclusion(
+  kind: "pot" | "jaw" | "miss-pocket" | "miss-ball" | "graze" | "no-window",
+): string {
+  switch (kind) {
+    case "pot":
+      return "可以进球：目标球会从两帮之间进入袋口";
+    case "jaw":
+      return "不能进球：目标球会碰到袋口帮";
+    case "miss-pocket":
+      return "不能进球：目标球会偏出袋口";
+    case "miss-ball":
+      return "不能进球：没有碰到目标球";
+    case "graze":
+      return "不能进球：只擦到目标球，没有形成有效击打";
+    case "no-window":
+      return "无法判断入球：当前球位形不成袋口区间";
+  }
+}
+
 export function pocketLabel(pocketId: PocketId): string {
   switch (pocketId) {
     case "top-right":

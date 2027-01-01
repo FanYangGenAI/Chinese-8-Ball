@@ -1,6 +1,7 @@
 import {
   POCKET_IDS,
   aimErrors,
+  estimatePocketResult,
   isBallOnTable,
   type PocketId,
   type RuntimeConfig,
@@ -43,6 +44,7 @@ import {
 import { DrawLayoutError, drawBandLayout } from "./draw";
 import {
   formatOptionalDeg,
+  formatPocketConclusion,
   formatThicknessConclusion,
   layoutIssueLabel,
   layoutLegality,
@@ -694,6 +696,16 @@ export function startTrainingApp(): void {
     tableScene.setGhostVisible(false);
     const truth = layoutTruth(runtime, layout, layout.distanceBand);
     const visibility = sceneVisibility(phase, Boolean(estimate), markerStyle());
+    const pocketShot =
+      visibility.showHelpers && estimate
+        ? estimatePocketResult({
+            cueCenter: layout.cue,
+            objectCenter: layout.object,
+            estimate,
+            pocketId: layout.pocketId,
+            table: runtime.table,
+          })
+        : null;
     overlays.update(
       {
         estimate,
@@ -702,6 +714,10 @@ export function startTrainingApp(): void {
         object: layout.object,
         pocketAim: truth?.pocketAim ?? layout.object,
         pocketOpening: pocketOpeningCenter(runtime, layout.pocketId),
+        windowLeftEnd: pocketShot?.window?.leftEnd ?? null,
+        windowRightEnd: pocketShot?.window?.rightEnd ?? null,
+        estimatePathEnd: pocketShot?.hitPoint ?? null,
+        estimateHitPoint: pocketShot?.hitPoint ?? null,
         showEstimateGhost: visibility.showEstimateGhost,
         showBlindMarker: visibility.showBlindMarker,
         showTrueGhost: visibility.showTrueGhost,
@@ -833,15 +849,29 @@ export function startTrainingApp(): void {
         ? errors.thickness.thicknessDelta
         : null,
     );
+    const pocketShot = estimatePocketResult({
+      cueCenter: layout.cue,
+      objectCenter: layout.object,
+      estimate,
+      pocketId: layout.pocketId,
+      table: runtime.table,
+    });
+    const hitText = pocketShot.hitPoint
+      ? `预瞄落点：(${pocketShot.hitPoint.x.toFixed(1)}, ${pocketShot.hitPoint.y.toFixed(1)})`
+      : "预瞄落点：无法确定";
     host.innerHTML = `
       <p class="legend"><span class="swatch estimate"></span>青色：你的估计点</p>
       <p class="legend"><span class="swatch truth"></span>橙色：正确假想球</p>
+      <p class="legend"><span class="swatch window"></span>绿线：两帮之间的入球区间</p>
+      <p class="legend"><span class="swatch hit"></span>青点：预瞄会打到的位置</p>
       <p>球心位置误差：${errors.positionErrorMm.toFixed(2)} mm</p>
       <p>径向误差：${errors.radialErrorMm.toFixed(2)} mm</p>
       <p>切向误差：${errors.tangentialErrorMm.toFixed(2)} mm</p>
       <p>方向角：${formatOptionalDeg(errors.directionErrorDeg)}</p>
       <p>瞄准方向误差：${formatOptionalDeg(errors.aimDirectionErrorDeg)}</p>
       <p>厚薄结论：${thickness}</p>
+      <p>${hitText}</p>
+      <p>入球结论：${formatPocketConclusion(pocketShot.kind)}</p>
       <p>确认眼高：${confirmEyeHeightMm ?? "-"} mm</p>
     `;
   }
