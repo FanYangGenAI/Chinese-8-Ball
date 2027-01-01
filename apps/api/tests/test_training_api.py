@@ -113,3 +113,32 @@ def test_rejects_inconsistent_summary(client: TestClient) -> None:
     payload["withinThresholdCount"] = 1
     response = client.post("/api/training-sessions", json=payload)
     assert response.status_code == 422
+
+
+def test_practice_append_does_not_change_blind_accuracy(client: TestClient) -> None:
+    blind_id = str(uuid4())
+    blind = session_payload(blind_id, [4, 8, 12, 3, 9, 11, 6, 20, 7, 2])
+    created = client.post("/api/training-sessions", json=blind)
+    assert created.status_code == 200
+    practice_id = str(uuid4())
+    practice = {
+        **session_payload(practice_id, [3]),
+        "mode": "practice",
+        "trialCount": 0,
+        "withinThresholdCount": 0,
+        "accuracy5mm": 0,
+        "accuracy10mm": 0,
+        "accuracy15mm": 0,
+        "trials": [],
+        "randomSeed": None,
+    }
+    assert client.post("/api/training-sessions", json=practice).status_code == 200
+    appended = client.post(
+        f"/api/training-sessions/{practice_id}/trials",
+        json=trial_payload(practice_id, 0, 3),
+    )
+    assert appended.status_code == 200
+    assert appended.json()["trialCount"] == 1
+    blind_read = client.get(f"/api/training-sessions/{blind_id}").json()
+    assert blind_read["accuracy10mm"] == blind["accuracy10mm"]
+    assert blind_read["trialCount"] == 10
