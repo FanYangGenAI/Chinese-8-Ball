@@ -1,5 +1,10 @@
 import {
+  CUSHION_DEPTH_MM,
+  cushionLoftOffset,
   pocketProfileById,
+  quarterCushionNosePaths,
+  sampleCushionLoftSections,
+  sweepJawsForProfile,
   type PocketProfile,
   type RuntimeConfig,
   type Vec2,
@@ -15,18 +20,10 @@ export type PocketMeshMaterials = {
 };
 
 type ProfilePoint = { u: number; v: number };
-type SweepJaw = { center: Vec2; radiusMm: number; outward: Vec2 };
-type SweepFrame = {
-  point: Vec2;
-  outward: Vec2;
-  maxOutwardU: number;
-  distance: number;
-  jaw?: SweepJaw;
-};
 
-const CUSHION_DEPTH_MM = 46;
 const CLOTH_WRAP_MM = 11;
 const LEATHER_THICKNESS_MM = 7;
+const LEATHER_BAND_MM = 34;
 
 export function createQuarterPocketTable(
   runtime: RuntimeConfig,
@@ -54,24 +51,23 @@ export function createQuarterPocketTable(
   root.add(createSupport(materials, clothZ, bedShape));
 
   const cushionProfile = sampleCushionProfile(railHeight);
-  const jaws = [...sweepJaws(corner), ...sweepJaws(side)];
-  for (const rail of quarterCushionPaths(runtime, corner, side, xMin)) {
-    root.add(
-      sweepProfile(
-        rail.path,
-        cushionProfile,
-        clothZ,
-        materials.cloth,
-        true,
-        jaws,
-        undefined,
-        rail.outward,
-      ),
+  for (const rail of quarterCushionNosePaths(runtime.table, xMin)) {
+    const mesh = sweepProfile(
+      rail.path,
+      cushionProfile,
+      clothZ,
+      materials.cloth,
+      true,
+      rail.outward,
+      runtime.table,
     );
+    mesh.name = "cushion-sweep";
+    root.add(mesh);
   }
   const woodShape = quarterWoodShape(runtime, railX, railY, corner, side, xMin);
   root.add(createWoodRails(materials.wood, clothZ, railHeight, woodShape));
-  root.add(createLeatherCap(materials.leather, clothZ, railHeight, woodShape));
+  root.add(createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(side)));
+  root.add(createLeatherCap(materials.leather, clothZ, railHeight, localLeatherShape(corner)));
   root.add(createLeatherWall(corner, clothZ, railHeight, materials.leather));
   root.add(createLeatherWall(side, clothZ, railHeight, materials.leather));
   root.add(createPocketNet(corner, clothZ, materials.net));
@@ -79,6 +75,20 @@ export function createQuarterPocketTable(
   root.add(createContactShade(corner, clothZ));
   root.add(createContactShade(side, clothZ));
   return root;
+}
+
+export function collectRenderedCushionNose(runtime: RuntimeConfig): Vec2[] {
+  const side = pocketProfileById("top-side", runtime.table);
+  const xMin = side.slateContour[side.slateContour.length - 1].x - 140;
+  const jaws = [
+    ...sweepJawsForProfile(pocketProfileById("top-right", runtime.table)),
+    ...sweepJawsForProfile(side),
+  ];
+  return quarterCushionNosePaths(runtime.table, xMin).flatMap((rail) =>
+    sampleCushionLoftSections(rail.path, rail.outward, runtime.table, jaws).map(
+      (section) => section.nose,
+    ),
+  );
 }
 
 function createCutBed(
@@ -162,41 +172,7 @@ function quarterClothShape(
   );
   appendPoints(points, side.slateContour);
   points.push({ x: xMin, y: runtime.table.halfWidthMm });
-  const shape = new THREE.Shape();
-  shape.moveTo(points[0].x, points[0].y);
-  for (const point of points.slice(1)) {
-    shape.lineTo(point.x, point.y);
-  }
-  shape.closePath();
-  return shape;
-}
-
-function quarterCushionPaths(
-  runtime: RuntimeConfig,
-  corner: PocketProfile,
-  side: PocketProfile,
-  xMin: number,
-): Array<{ path: Vec2[]; outward: Vec2 }> {
-  const a = runtime.table.halfLengthMm;
-  const b = runtime.table.halfWidthMm;
-
-  const leftOfSide: Vec2[] = [];
-  appendPoints(leftOfSide, linePoints({ x: xMin, y: b }, side.tangentPoints[0], 12));
-  appendPoints(leftOfSide, side.jawArcs[0]);
-
-  const between: Vec2[] = [];
-  appendPoints(between, [...side.jawArcs[1]].reverse());
-  appendPoints(between, linePoints(side.tangentPoints[1], corner.tangentPoints[0], 32));
-  appendPoints(between, corner.jawArcs[0]);
-
-  const right: Vec2[] = [];
-  appendPoints(right, [...corner.jawArcs[1]].reverse());
-  appendPoints(right, linePoints(corner.tangentPoints[1], { x: a, y: 0 }, 24));
-  return [
-    { path: leftOfSide, outward: { x: 0, y: 1 } },
-    { path: between, outward: { x: 0, y: 1 } },
-    { path: right, outward: { x: 1, y: 0 } },
-  ];
+  return shapeFrom(points);
 }
 
 function quarterWoodShape(
@@ -214,23 +190,35 @@ function quarterWoodShape(
   const outerY = b + railY;
   const outerX = a + railX;
   const points: Vec2[] = [{ x: xMin, y: innerY }];
-  appendPoints(points, linePoints({ x: xMin, y: innerY }, side.leatherContour[side.leatherContour.length - 1], 8));
+  appendPoints(
+    points,
+    linePoints({ x: xMin, y: innerY }, side.leatherContour[side.leatherContour.length - 1], 8),
+  );
   appendPoints(points, [...side.leatherContour].reverse());
   appendPoints(
     points,
-    linePoints(side.leatherContour[0], corner.leatherContour[corner.leatherContour.length - 1], 18),
+    linePoints(side.leatherContour[0], { x: corner.leatherContour[corner.leatherContour.length - 1].x, y: innerY }, 12),
   );
   appendPoints(points, [...corner.leatherContour].reverse());
   appendPoints(points, linePoints(corner.leatherContour[0], { x: innerX, y: 0 }, 12));
   points.push({ x: outerX, y: 0 }, { x: outerX, y: outerY }, { x: xMin, y: outerY });
+  return shapeFrom(points);
+}
 
-  const shape = new THREE.Shape();
-  shape.moveTo(points[0].x, points[0].y);
-  for (const point of points.slice(1)) {
-    shape.lineTo(point.x, point.y);
-  }
-  shape.closePath();
-  return shape;
+function localLeatherShape(profile: PocketProfile): THREE.Shape {
+  const inner = profile.leatherContour;
+  const origin = {
+    x: profile.openingCenter.x - profile.inwardNormal.x * CUSHION_DEPTH_MM,
+    y: profile.openingCenter.y - profile.inwardNormal.y * CUSHION_DEPTH_MM,
+  };
+  const outer = inner.map((point) => {
+    const dir = normalize({ x: point.x - origin.x, y: point.y - origin.y });
+    return {
+      x: point.x + dir.x * LEATHER_BAND_MM,
+      y: point.y + dir.y * LEATHER_BAND_MM,
+    };
+  });
+  return shapeFrom([...inner, ...[...outer].reverse()]);
 }
 
 function createWoodRails(
@@ -335,61 +323,86 @@ function createLeatherWall(
   return mesh;
 }
 
-function sweepJaws(profile: PocketProfile): SweepJaw[] {
-  const signX = Math.sign(profile.openingCenter.x) || 1;
-  const signY = Math.sign(profile.openingCenter.y) || 1;
-  if (profile.kind === "side") {
-    return profile.jaws.map((jaw) => ({
-      ...jaw,
-      outward: { x: 0, y: signY },
-    }));
-  }
-  return [
-    { ...profile.jaws[0], outward: { x: 0, y: signY } },
-    { ...profile.jaws[1], outward: { x: signX, y: 0 } },
-  ];
-}
-
 function createPocketNet(
   profile: PocketProfile,
   clothZ: number,
   material: THREE.Material,
 ): THREE.Mesh {
-  const outward = { x: -profile.inwardNormal.x, y: -profile.inwardNormal.y };
-  const geometry = new THREE.CylinderGeometry(
-    profile.slateCutRadiusMm * 0.7,
-    profile.slateCutRadiusMm * 0.32,
-    118,
-    32,
-    10,
-    true,
-  );
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.rotation.x = Math.PI / 2;
-  mesh.position.set(
-    profile.openingCenter.x + outward.x * 18,
-    profile.openingCenter.y + outward.y * 18,
-    clothZ - 78,
-  );
+  const top = profile.slateContour.map((point) => ({
+    x: point.x - profile.inwardNormal.x * 2.4,
+    y: point.y - profile.inwardNormal.y * 2.4,
+  }));
+  const hang = {
+    x: profile.openingCenter.x - profile.inwardNormal.x * 22,
+    y: profile.openingCenter.y - profile.inwardNormal.y * 22,
+  };
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const rings = 7;
+  const topZ = clothZ - 3;
+  const bottomZ = clothZ - 118;
+  for (let ring = 0; ring <= rings; ring += 1) {
+    const t = ring / rings;
+    const z = topZ + (bottomZ - topZ) * t;
+    const shrink = 1 - t * 0.48;
+    for (let i = 0; i < top.length; i += 1) {
+      const point = top[i];
+      positions.push(
+        hang.x + (point.x - hang.x) * shrink,
+        hang.y + (point.y - hang.y) * shrink,
+        z,
+      );
+      uvs.push(i / Math.max(top.length - 1, 1), t);
+    }
+  }
+  const stride = top.length;
+  for (let ring = 0; ring < rings; ring += 1) {
+    for (let i = 0; i < stride - 1; i += 1) {
+      addQuad(
+        indices,
+        ring * stride + i,
+        ring * stride + i + 1,
+        (ring + 1) * stride + i + 1,
+        (ring + 1) * stride + i,
+      );
+    }
+  }
+  const mesh = meshFrom(positions, indices, uvs, material);
   mesh.castShadow = true;
   return mesh;
 }
 
 function createContactShade(profile: PocketProfile, clothZ: number): THREE.Mesh {
-  const geometry = new THREE.RingGeometry(
-    profile.slateCutRadiusMm * 0.9,
-    profile.slateCutRadiusMm * 1.08,
-    32,
-  );
+  const path = profile.slateContour;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i < path.length; i += 1) {
+    const inward = profile.inwardNormal;
+    positions.push(
+      path[i].x + inward.x * 1.5,
+      path[i].y + inward.y * 1.5,
+      clothZ + 0.35,
+    );
+    positions.push(
+      path[i].x + inward.x * 12,
+      path[i].y + inward.y * 12,
+      clothZ + 0.35,
+    );
+    uvs.push(i / Math.max(path.length - 1, 1), 0, i / Math.max(path.length - 1, 1), 1);
+  }
+  for (let i = 0; i < path.length - 1; i += 1) {
+    const a = i * 2;
+    addQuad(indices, a, a + 2, a + 3, a + 1);
+  }
   const material = new THREE.MeshBasicMaterial({
     color: "#000000",
     transparent: true,
-    opacity: 0.1,
+    opacity: 0.16,
     depthWrite: false,
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(profile.openingCenter.x, profile.openingCenter.y, clothZ + 0.4);
-  return mesh;
+  return meshFrom(positions, indices, uvs, material);
 }
 
 function sweepProfile(
@@ -398,37 +411,39 @@ function sweepProfile(
   clothZ: number,
   material: THREE.Material,
   castShadow: boolean,
-  jaws: readonly SweepJaw[] = [],
-  leatherProfile?: PocketProfile,
-  railOutward?: Vec2,
+  railOutward: Vec2,
+  table: RuntimeConfig["table"],
 ): THREE.Mesh {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const frames = pathFrames(path, leatherProfile, jaws, railOutward);
   const profileLength = profileLengthMm(profile);
-  for (const frame of frames) {
+  let distance = 0;
+  for (let i = 0; i < path.length; i += 1) {
+    const point = path[i];
+    if (i > 0) {
+      distance += Math.hypot(point.x - path[i - 1].x, point.y - path[i - 1].y);
+    }
     let v = 0;
     for (let j = 0; j < profile.length; j += 1) {
-      const point = profile[j];
+      const sample = profile[j];
       if (j > 0) {
-        v += Math.hypot(point.u - profile[j - 1].u, point.v - profile[j - 1].v);
+        v += Math.hypot(sample.u - profile[j - 1].u, sample.v - profile[j - 1].v);
       }
-      const u = clampProfileU(point.u, frame.maxOutwardU);
-      const offset = jawSweepOffset(frame, u);
-      positions.push(offset.x, offset.y, clothZ + point.v);
-      uvs.push(frame.distance / 90, v / Math.max(profileLength, 1));
+      const offset = cushionLoftOffset(point, sample.u, railOutward, table);
+      positions.push(offset.x, offset.y, clothZ + sample.v);
+      uvs.push(distance / 90, v / Math.max(profileLength, 1));
     }
   }
   const stride = profile.length;
-  for (let i = 0; i < frames.length - 1; i += 1) {
+  for (let i = 0; i < path.length - 1; i += 1) {
     for (let j = 0; j < stride; j += 1) {
       const next = (j + 1) % stride;
       addQuad(indices, i * stride + j, (i + 1) * stride + j, (i + 1) * stride + next, i * stride + next);
     }
   }
   capSweep(indices, 0, stride, true);
-  capSweep(indices, (frames.length - 1) * stride, stride, false);
+  capSweep(indices, (path.length - 1) * stride, stride, false);
   const mesh = meshFrom(positions, indices, uvs, material);
   mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
@@ -448,96 +463,6 @@ function capSweep(
       indices.push(start, start + j, start + j + 1);
     }
   }
-}
-
-function pathFrames(
-  path: Vec2[],
-  profile?: PocketProfile,
-  jaws: readonly SweepJaw[] = [],
-  railOutward?: Vec2,
-): SweepFrame[] {
-  let distance = 0;
-  return path.map((point, index) => {
-    if (index > 0) {
-      distance += Math.hypot(point.x - path[index - 1].x, point.y - path[index - 1].y);
-    }
-    const prev = path[Math.max(index - 1, 0)];
-    const next = path[Math.min(index + 1, path.length - 1)];
-    const tangent = normalize({ x: next.x - prev.x, y: next.y - prev.y });
-    const jaw = jaws.find(
-      (item) =>
-        Math.abs(Math.hypot(point.x - item.center.x, point.y - item.center.y) - item.radiusMm) <
-        0.8,
-    );
-    let outward = jaw
-      ? normalize({ x: jaw.center.x - point.x, y: jaw.center.y - point.y })
-      : (railOutward ?? { x: tangent.y, y: -tangent.x });
-    if (!jaw && !railOutward) {
-      if (profile) {
-        const anchor = {
-          x: profile.openingCenter.x + profile.inwardNormal.x * 100,
-          y: profile.openingCenter.y + profile.inwardNormal.y * 100,
-        };
-        outward = normalize({
-          x: point.x - anchor.x,
-          y: point.y - anchor.y,
-        });
-      } else if (outward.x * point.x + outward.y * point.y < 0) {
-        outward = { x: -outward.x, y: -outward.y };
-      }
-    }
-    return {
-      point,
-      outward,
-      maxOutwardU: jaw
-        ? Math.max(jaw.radiusMm - 0.6, 1.2)
-        : profile || railOutward
-          ? 200
-          : localOutwardLimit(prev, point, next, outward),
-      distance,
-      jaw,
-    };
-  });
-}
-
-function jawSweepOffset(frame: SweepFrame, u: number): Vec2 {
-  const offsetU = frame.jaw ? Math.min(u, Math.max(frame.jaw.radiusMm - 0.6, 1.2)) : u;
-  return {
-    x: frame.point.x + frame.outward.x * offsetU,
-    y: frame.point.y + frame.outward.y * offsetU,
-  };
-}
-
-function localOutwardLimit(
-  prev: Vec2,
-  point: Vec2,
-  next: Vec2,
-  outward: Vec2,
-): number {
-  const inVec = { x: point.x - prev.x, y: point.y - prev.y };
-  const outVec = { x: next.x - point.x, y: next.y - point.y };
-  const cross = inVec.x * outVec.y - inVec.y * outVec.x;
-  const turnOutward = cross * (outward.x * inVec.y - outward.y * inVec.x) < 0;
-  if (!turnOutward) {
-    return 80;
-  }
-  const radius = circumradius(prev, point, next);
-  return Number.isFinite(radius) ? Math.max(radius - 0.6, 1.2) : 80;
-}
-
-function circumradius(a: Vec2, b: Vec2, c: Vec2): number {
-  const ab = Math.hypot(b.x - a.x, b.y - a.y);
-  const bc = Math.hypot(c.x - b.x, c.y - b.y);
-  const ca = Math.hypot(a.x - c.x, a.y - c.y);
-  const area2 = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
-  if (area2 < 1e-6) {
-    return Number.POSITIVE_INFINITY;
-  }
-  return (ab * bc * ca) / (2 * area2);
-}
-
-function clampProfileU(u: number, maxOutwardU: number): number {
-  return Math.min(u, maxOutwardU);
 }
 
 function sampleCushionProfile(railHeight: number): ProfilePoint[] {
@@ -578,6 +503,16 @@ function extrudeShape(shape: THREE.Shape, depth: number): THREE.BufferGeometry {
   });
   geometry.computeVertexNormals();
   return geometry;
+}
+
+function shapeFrom(points: Vec2[]): THREE.Shape {
+  const shape = new THREE.Shape();
+  shape.moveTo(points[0].x, points[0].y);
+  for (const point of points.slice(1)) {
+    shape.lineTo(point.x, point.y);
+  }
+  shape.closePath();
+  return shape;
 }
 
 function linePoints(start: Vec2, end: Vec2, steps: number): Vec2[] {

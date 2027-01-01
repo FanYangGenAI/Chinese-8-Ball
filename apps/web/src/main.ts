@@ -9,6 +9,7 @@ import * as THREE from "three";
 import {
   applyObservationCamera,
   defaultNaturalYawDeg,
+  observationPose,
   type ObservationMode,
   type ViewState,
 } from "./camera/observation";
@@ -16,7 +17,6 @@ import { loadBrowserRuntimeConfig } from "./config/load-runtime";
 import { createTableScene } from "./scene/create-scene";
 import { createGlbTableScene } from "./scene/scheme-glb";
 import { createBabylonTableView } from "./scene/scheme-babylon";
-import { observationPose } from "./camera/observation";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import "./style.css";
 
@@ -55,7 +55,10 @@ let inspect:
   | "side-yaml"
   | "corner-ball"
   | "side-ball"
-  | "overlay-top"
+  | "corner-stance"
+  | "side-stance"
+  | "overlay-corner"
+  | "overlay-side"
   | null = "corner-top";
 const tableScene = createTableScene(runtime);
 const initialShot = shotGeometry(
@@ -285,7 +288,10 @@ function renderInspect(): void {
     { id: "side-yaml", label: "中袋 YAML 自然观察" },
     { id: "corner-ball", label: "角袋标准球" },
     { id: "side-ball", label: "中袋标准球" },
-    { id: "overlay-top", label: "开发正交轮廓" },
+    { id: "corner-stance", label: "角袋站位带球" },
+    { id: "side-stance", label: "中袋站位带球" },
+    { id: "overlay-corner", label: "角袋正交核对" },
+    { id: "overlay-side", label: "中袋正交核对" },
   ];
   host.innerHTML = items
     .map(
@@ -343,15 +349,22 @@ function refreshBalls(): void {
     runtime.table,
   );
   const inspectBall = inspectBallPose();
-  const hideInspectBalls = inspect === "overlay-top";
+  const stanceLayout = inspectStanceLayout();
+  const hideInspectBalls = inspect === "overlay-corner" || inspect === "overlay-side";
   const balls = [
     {
       id: "cue" as const,
-      ...(inspectBall || hideInspectBalls ? { x: -1800, y: -1800 } : LAYOUT.cue),
+      ...(stanceLayout
+        ? stanceLayout.cue
+        : inspectBall || hideInspectBalls
+          ? { x: -1800, y: -1800 }
+          : LAYOUT.cue),
     },
     {
       id: "object" as const,
-      ...(inspectBall ?? (hideInspectBalls ? { x: -1800, y: -1800 } : LAYOUT.object)),
+      ...(stanceLayout
+        ? stanceLayout.object
+        : inspectBall ?? (hideInspectBalls ? { x: -1800, y: -1800 } : LAYOUT.object)),
     },
     {
       id: "ghost" as const,
@@ -380,16 +393,63 @@ function inspectBallPose(): { x: number; y: number } | null {
   return null;
 }
 
+function inspectStanceLayout(): {
+  cue: { x: number; y: number };
+  object: { x: number; y: number };
+  pocketId: PocketId;
+} | null {
+  if (inspect === "corner-stance") {
+    const pocket = pocketProfileById("top-right", runtime.table);
+    const object = {
+      x: pocket.openingCenter.x + pocket.inwardNormal.x * 140,
+      y: pocket.openingCenter.y + pocket.inwardNormal.y * 140,
+    };
+    return {
+      pocketId: "top-right",
+      object,
+      cue: {
+        x: object.x + pocket.inwardNormal.x * 220,
+        y: object.y + pocket.inwardNormal.y * 220,
+      },
+    };
+  }
+  if (inspect === "side-stance") {
+    return {
+      pocketId: "top-side",
+      object: { x: 0, y: 470 },
+      cue: { x: 0, y: 250 },
+    };
+  }
+  return null;
+}
+
 function render(): void {
-  const activeCamera = inspect === "overlay-top" ? overlayCamera : camera;
-  if (inspect === "overlay-top") {
-    applyOverlayCamera(overlayCamera, runtime);
+  const overlayFocus =
+    inspect === "overlay-corner" ? "corner" : inspect === "overlay-side" ? "side" : null;
+  const activeCamera = overlayFocus ? overlayCamera : camera;
+  const stanceLayout = inspectStanceLayout();
+  if (overlayFocus) {
+    applyOverlayCamera(overlayCamera, runtime, overlayFocus);
+  } else if (stanceLayout) {
+    const stanceView = {
+      ...view,
+      mode: "natural" as const,
+      yawDeg: (Math.atan2(stanceLayout.object.y, stanceLayout.object.x) * 180) / Math.PI,
+    };
+    const pose = observationPose(runtime, stanceView, stanceLayout);
+    camera.up.set(pose.up.x, pose.up.y, pose.up.z);
+    camera.fov = stanceView.fovDeg;
+    camera.near = 20;
+    camera.far = 20000;
+    camera.position.set(pose.eye.x, pose.eye.y, pose.eye.z);
+    camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+    camera.updateProjectionMatrix();
   } else if (inspect) {
     applyInspectCamera(camera, runtime, inspect);
   } else {
     applyObservationCamera(camera, runtime, view, LAYOUT);
   }
-  tableScene.setOverlayVisible(inspect === "overlay-top");
+  tableScene.setOverlayVisible(Boolean(overlayFocus), overlayFocus ?? "corner");
   rendererA.render(tableScene.scene, activeCamera);
   updateHud();
 }
@@ -397,10 +457,15 @@ function render(): void {
 function applyOverlayCamera(
   targetCamera: THREE.OrthographicCamera,
   current: RuntimeConfig,
+  focus: "corner" | "side",
 ): void {
   const clothZ = current.table.clothFromFloorMm;
   const aspect = camera.aspect || 1;
-  const halfHeight = 720;
+  const halfHeight = focus === "corner" ? 310 : 290;
+  const center =
+    focus === "corner"
+      ? { x: 1100, y: 430 }
+      : { x: 40, y: 430 };
   targetCamera.left = -halfHeight * aspect;
   targetCamera.right = halfHeight * aspect;
   targetCamera.top = halfHeight;
@@ -408,8 +473,8 @@ function applyOverlayCamera(
   targetCamera.near = 1;
   targetCamera.far = 20000;
   targetCamera.up.set(0, 1, 0);
-  targetCamera.position.set(560, 340, clothZ + 1200);
-  targetCamera.lookAt(560, 340, clothZ);
+  targetCamera.position.set(center.x, center.y, clothZ + 1200);
+  targetCamera.lookAt(center.x, center.y, clothZ);
   targetCamera.updateProjectionMatrix();
 }
 
@@ -423,6 +488,9 @@ function applyInspectCamera(
     mode.startsWith("side")
       ? current.pockets.find((item) => item.id === "top-side")
       : current.pockets.find((item) => item.id === "top-right");
+  if (mode.endsWith("stance")) {
+    return;
+  }
   const aim = pocket?.aimPoint ?? { x: 800, y: 500 };
   targetCamera.up.set(0, 0, 1);
   targetCamera.near = 8;
@@ -481,6 +549,7 @@ function updateHud(): void {
       `eye/stance/fov: ${view.eyeHeightMm} / ${view.stanceDistanceMm} / ${view.fovDeg}`,
       `viewing distance: ${runtime.display.viewingDistanceMm} mm`,
       `pockets: ${runtime.pockets.map((pocket) => `${pocket.id}(${pocket.aimPoint.x.toFixed(1)},${pocket.aimPoint.y.toFixed(1)})`).join(" ")}`,
+      `nominal/clear: corner ${pocketProfileById("top-right", runtime.table).mouthWidthMm}/${pocketProfileById("top-right", runtime.table).narrowestClearWidthMm.toFixed(3)} mm, side ${pocketProfileById("top-side", runtime.table).mouthWidthMm}/${pocketProfileById("top-side", runtime.table).narrowestClearWidthMm.toFixed(3)} mm`,
       revealed && shot
         ? `ghost truth: (${shot.ghostCenter.x.toFixed(2)}, ${shot.ghostCenter.y.toFixed(2)})`
         : "ghost truth: hidden until reveal",

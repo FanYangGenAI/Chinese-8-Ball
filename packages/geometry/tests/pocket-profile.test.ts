@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { pocketAimPoint } from "../src/pockets.js";
-import { pocketProfileById, pocketProfiles } from "../src/pocket-profile.js";
+import {
+  CUSHION_DEPTH_MM,
+  pocketProfileById,
+  pocketProfiles,
+  renderNoseMatchesJawContour,
+} from "../src/pocket-profile.js";
+import {
+  pointLiesOnContour,
+  quarterCushionNosePaths,
+  sampleCushionLoftSections,
+  sweepJawsForProfile,
+} from "../src/cushion-loft.js";
 import { DEFAULT_TABLE, resolveTableConfig } from "../src/table.js";
 import { expectClose, expectVecClose } from "./helpers.js";
 
@@ -106,5 +117,80 @@ describe("shared pocket profiles", () => {
     expect(sideSlateMid.y).toBeLessThan(DEFAULT_TABLE.halfWidthMm);
     expect(sideLeatherMid.y).toBeGreaterThan(DEFAULT_TABLE.halfWidthMm);
     expect(corner.leatherContour[0]).not.toEqual(corner.slateContour[0]);
+  });
+
+  it("keeps leather lips on the 46 mm cushion-back line", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const side = pocketProfileById("top-side", DEFAULT_TABLE);
+    const railY = DEFAULT_TABLE.halfWidthMm + CUSHION_DEPTH_MM;
+    const railX = DEFAULT_TABLE.halfLengthMm + CUSHION_DEPTH_MM;
+    expectClose(side.leatherContour[0].y, railY);
+    expectClose(side.leatherContour[side.leatherContour.length - 1].y, railY);
+    expect(
+      corner.leatherContour.some((point) => Math.abs(point.y - railY) < 0.05),
+    ).toBe(true);
+    expect(
+      corner.leatherContour.some((point) => Math.abs(point.x - railX) < 0.05),
+    ).toBe(true);
+  });
+
+  it("reports nominal mouth width separately from the narrowest clear width", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const side = pocketProfileById("top-side", DEFAULT_TABLE);
+    expect(corner.mouthWidthMm).toBe(85);
+    expect(side.mouthWidthMm).toBe(85);
+    expectClose(corner.narrowestClearWidthMm, 76.213);
+    expectClose(side.narrowestClearWidthMm, 85);
+    expectVecClose(corner.aimPoint, { x: 1239.948, y: 599.948 });
+    expectVecClose(side.aimPoint, { x: 0, y: 630 });
+  });
+
+  it("keeps the rendered jaw nose on jawContour and the loft back on the rail plane", () => {
+    const corner = pocketProfileById("top-right", DEFAULT_TABLE);
+    const side = pocketProfileById("top-side", DEFAULT_TABLE);
+    expect(renderNoseMatchesJawContour(corner)).toBe(true);
+    expect(renderNoseMatchesJawContour(side)).toBe(true);
+
+    const xMin = side.slateContour[side.slateContour.length - 1].x - 140;
+    const jaws = [...sweepJawsForProfile(corner), ...sweepJawsForProfile(side)];
+    const railY = DEFAULT_TABLE.halfWidthMm + CUSHION_DEPTH_MM;
+    const railX = DEFAULT_TABLE.halfLengthMm + CUSHION_DEPTH_MM;
+
+    for (const rail of quarterCushionNosePaths(DEFAULT_TABLE, xMin)) {
+      for (const point of rail.path) {
+        const onJawArc =
+          corner.jawArcs.some((arc) => pointLiesOnContour(point, arc)) ||
+          side.jawArcs.some((arc) => pointLiesOnContour(point, arc));
+        if (onJawArc) {
+          expect(
+            pointLiesOnContour(point, corner.jawContour) ||
+              pointLiesOnContour(point, side.jawContour),
+          ).toBe(true);
+        }
+      }
+      const sections = sampleCushionLoftSections(
+        rail.path,
+        rail.outward,
+        DEFAULT_TABLE,
+        jaws,
+      );
+      for (const section of sections) {
+        if (section.onJaw) {
+          const onJawContour =
+            pointLiesOnContour(section.nose, corner.jawContour) ||
+            pointLiesOnContour(section.nose, side.jawContour);
+          expect(onJawContour).toBe(true);
+          expect(section.depthMm).toBeGreaterThan(28);
+          expect(section.depthMm).toBeLessThanOrEqual(CUSHION_DEPTH_MM + 0.05);
+        } else {
+          expectClose(section.depthMm, CUSHION_DEPTH_MM);
+        }
+        if (Math.abs(rail.outward.y) >= Math.abs(rail.outward.x)) {
+          expectClose(section.back.y, railY);
+        } else {
+          expectClose(section.back.x, railX);
+        }
+      }
+    }
   });
 });

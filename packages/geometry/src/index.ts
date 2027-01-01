@@ -82,11 +82,28 @@ export {
 } from "./pockets.js";
 export { cushionSegments } from "./table-geom.js";
 export {
+  cushionLoftOffset,
+  cushionSectionDepthMm,
+  pointLiesOnContour,
+  quarterCushionNosePaths,
+  sampleCushionLoftSections,
+  scaleCushionU,
+  sweepJawsForProfile,
+} from "./cushion-loft.js";
+export type {
+  CushionLoftSection,
+  CushionNosePath,
+  CushionSweepJaw,
+} from "./cushion-loft.js";
+export {
   contourTangents,
   cubicBezier,
+  CUSHION_DEPTH_MM,
   isCenterSupportedBySlate,
+  jawClearWidthMm,
   pocketProfileById,
   pocketProfiles,
+  renderNoseMatchesJawContour,
   sampleArc,
 } from "./pocket-profile.js";
 export type { CurveSource, PocketJawTemplate, PocketProfile } from "./pocket-profile.js";

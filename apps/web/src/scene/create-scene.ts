@@ -2,7 +2,7 @@ import { type RuntimeConfig } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
 import { createTableMaterials, type TableMaterials } from "./materials";
 import { createJoyFurniture } from "./joy-furniture";
-import { createPocketDebugOverlay } from "./pocket-overlay";
+import { createPocketDebugOverlay, type OverlayFocus } from "./pocket-overlay";
 
 export type BallPose = {
   id: "cue" | "object" | "ghost";
@@ -23,7 +23,9 @@ export type TableScene = {
 
 export function createTableScene(
   runtime: RuntimeConfig,
-): TableScene & { setOverlayVisible: (visible: boolean) => void } {
+): TableScene & {
+  setOverlayVisible: (visible: boolean, focus?: OverlayFocus) => void;
+} {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#16110e");
   scene.up.set(0, 0, 1);
@@ -48,7 +50,9 @@ export function createTableScene(
   const materials = createTableMaterials();
   const root = new THREE.Group();
   scene.add(root);
-  let overlay = createPocketDebugOverlay(runtime);
+  let overlayFocus: OverlayFocus = "corner";
+  let currentRuntime = runtime;
+  let overlay = createPocketDebugOverlay(currentRuntime, overlayFocus);
   overlay.visible = false;
   scene.add(overlay);
 
@@ -61,11 +65,12 @@ export function createTableScene(
       root.remove(mesh);
     }
     disposeGroup(root);
+    currentRuntime = next;
     clothHeightMm = next.table.clothFromFloorMm;
     ballCenterZMm = next.table.ballCenterFromFloorMm;
     root.add(createJoyFurniture(next));
     scene.remove(overlay);
-    overlay = createPocketDebugOverlay(next);
+    overlay = createPocketDebugOverlay(next, overlayFocus);
     overlay.visible = false;
     scene.add(overlay);
     for (const mesh of ballMeshes.values()) {
@@ -105,7 +110,13 @@ export function createTableScene(
     },
     setBalls,
     setGhostVisible,
-    setOverlayVisible: (visible) => {
+    setOverlayVisible: (visible, focus = overlayFocus) => {
+      if (focus !== overlayFocus) {
+        overlayFocus = focus;
+        scene.remove(overlay);
+        overlay = createPocketDebugOverlay(currentRuntime, overlayFocus);
+        scene.add(overlay);
+      }
       overlay.visible = visible;
     },
     rebuildTable,

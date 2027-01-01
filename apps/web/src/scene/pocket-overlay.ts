@@ -1,73 +1,98 @@
 import {
   cushionSegments,
   pocketProfileById,
+  type PocketProfile,
   type RuntimeConfig,
   type Vec2,
 } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
+import { collectRenderedCushionNose } from "./pocket-mesh";
 
-export function createPocketDebugOverlay(runtime: RuntimeConfig): THREE.Group {
+export type OverlayFocus = "corner" | "side";
+
+export function createPocketDebugOverlay(
+  runtime: RuntimeConfig,
+  focus: OverlayFocus = "corner",
+): THREE.Group {
   const root = new THREE.Group();
   root.name = "pocket-debug-overlay";
   const z = runtime.table.clothFromFloorMm + 18;
-  const corner = pocketProfileById("top-right", runtime.table);
-  const side = pocketProfileById("top-side", runtime.table);
+  const profile = pocketProfileById(focus === "corner" ? "top-right" : "top-side", runtime.table);
+  const renderNose = collectRenderedCushionNose(runtime).filter((point) =>
+    nearPocket(point, profile),
+  );
 
-  root.add(polyline(corner.jawContour, z, "#4de2ff"));
-  root.add(polyline(side.jawContour, z, "#4de2ff"));
-  root.add(polyline(corner.slateContour, z + 1, "#ff4fd8"));
-  root.add(polyline(side.slateContour, z + 1, "#ff4fd8"));
-  root.add(polyline(corner.leatherContour, z + 2, "#f0d48a"));
-  root.add(polyline(side.leatherContour, z + 2, "#f0d48a"));
+  root.add(polyline(profile.jawContour, z, "#4de2ff"));
+  root.add(polyline(profile.slateContour, z + 1, "#ff4fd8"));
+  root.add(polyline(profile.leatherContour, z + 2, "#f0d48a"));
+  root.add(polyline(profile.renderNoseContour, z + 3, "#ffffff"));
+  if (renderNose.length > 1) {
+    root.add(polyline(renderNose, z + 3.5, "#9dffb0"));
+  }
 
   for (const segment of cushionSegments(runtime.table)) {
-    if (segment.start.x >= -80 && segment.start.y >= -20) {
+    if (nearPocket(segment.start, profile) || nearPocket(segment.end, profile)) {
       root.add(polyline([segment.start, segment.end], z + 0.5, "#ffe566"));
     }
   }
-  for (const jaw of [...corner.jaws, ...side.jaws]) {
+  for (const jaw of profile.jaws) {
     root.add(circle(jaw.center, jaw.radiusMm, z + 0.5, "#ffe566"));
   }
 
-  root.add(labelSprite(`mouth ${corner.mouthWidthMm} mm`, corner.openingCenter, z + 8));
-  root.add(labelSprite(`jaw R${corner.jawRadiusMm}`, corner.tangentPoints[0], z + 8));
-  root.add(
-    labelSprite(
-      `slate R${corner.slateCutRadiusMm} D${corner.slateCutDepthMm}`,
-      {
-        x: corner.openingCenter.x - 40,
-        y: corner.openingCenter.y - 40,
-      },
-      z + 8,
-    ),
-  );
-  root.add(labelSprite(`mouth ${side.mouthWidthMm} mm`, side.openingCenter, z + 8));
-  root.add(labelSprite(`jaw R${side.jawRadiusMm}`, side.tangentPoints[0], z + 8));
-  root.add(
-    labelSprite(
-      `slate R${side.slateCutRadiusMm} D${side.slateCutDepthMm}`,
-      { x: 0, y: side.openingCenter.y - 70 },
-      z + 8,
-    ),
-  );
-  root.add(
-    labelSprite(
-      "leather rail U",
-      {
-        x: side.leatherContour[Math.floor(side.leatherContour.length / 2)].x,
-        y: side.leatherContour[Math.floor(side.leatherContour.length / 2)].y + 16,
-      },
-      z + 8,
-    ),
-  );
+  const labels = overlayLabels(profile, focus);
+  for (const label of labels) {
+    root.add(labelSprite(label.text, label.point, z + 8));
+  }
   return root;
+}
+
+function overlayLabels(
+  profile: PocketProfile,
+  focus: OverlayFocus,
+): Array<{ text: string; point: Vec2 }> {
+  const clear = profile.narrowestClearWidthMm.toFixed(3);
+  if (focus === "corner") {
+    return [
+      { text: `nominal ${profile.mouthWidthMm} mm`, point: { x: 900, y: 430 } },
+      { text: `clear ${clear} mm`, point: { x: 900, y: 388 } },
+      { text: `jaw R${profile.jawRadiusMm}`, point: { x: 900, y: 346 } },
+      {
+        text: `slate R${profile.slateCutRadiusMm} D${profile.slateCutDepthMm}`,
+        point: { x: 900, y: 304 },
+      },
+      { text: "collision yellow", point: { x: 900, y: 262 } },
+      { text: "render white/green", point: { x: 900, y: 220 } },
+    ];
+  }
+  return [
+    { text: `nominal ${profile.mouthWidthMm} mm`, point: { x: 150, y: 400 } },
+    { text: `clear ${clear} mm`, point: { x: 150, y: 358 } },
+    { text: `jaw R${profile.jawRadiusMm}`, point: { x: 150, y: 316 } },
+    {
+      text: `slate R${profile.slateCutRadiusMm} D${profile.slateCutDepthMm}`,
+      point: { x: 150, y: 274 },
+    },
+    { text: "collision yellow", point: { x: 150, y: 232 } },
+    { text: "render white/green", point: { x: 150, y: 190 } },
+  ];
+}
+
+function nearPocket(point: Vec2, profile: PocketProfile): boolean {
+  return (
+    Math.hypot(point.x - profile.openingCenter.x, point.y - profile.openingCenter.y) < 180
+  );
 }
 
 function polyline(points: Vec2[], z: number, color: string): THREE.Line {
   const geometry = new THREE.BufferGeometry().setFromPoints(
     points.map((point) => new THREE.Vector3(point.x, point.y, z)),
   );
-  return new THREE.Line(geometry, new THREE.LineBasicMaterial({ color }));
+  const line = new THREE.Line(
+    geometry,
+    new THREE.LineBasicMaterial({ color, depthTest: false }),
+  );
+  line.renderOrder = 10;
+  return line;
 }
 
 function circle(center: Vec2, radius: number, z: number, color: string): THREE.Line {
@@ -82,10 +107,12 @@ function circle(center: Vec2, radius: number, z: number, color: string): THREE.L
       ),
     );
   }
-  return new THREE.Line(
+  const line = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints(points),
-    new THREE.LineBasicMaterial({ color }),
+    new THREE.LineBasicMaterial({ color, depthTest: false }),
   );
+  line.renderOrder = 10;
+  return line;
 }
 
 function labelSprite(text: string, point: Vec2, z: number): THREE.Sprite {

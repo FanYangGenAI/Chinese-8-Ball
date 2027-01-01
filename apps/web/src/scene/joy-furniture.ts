@@ -96,8 +96,8 @@ function createNetMaterial(): THREE.MeshStandardMaterial {
   const weave = canvasTexture(256, 256, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = "#f4f1e8";
-    ctx.lineWidth = 3;
-    for (let i = -h; i < w + h; i += 16) {
+    ctx.lineWidth = 6;
+    for (let i = -h; i < w + h; i += 40) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
       ctx.lineTo(i + h, h);
@@ -107,13 +107,13 @@ function createNetMaterial(): THREE.MeshStandardMaterial {
       ctx.lineTo(i - h, h);
       ctx.stroke();
     }
-  }, 6, 4);
+  }, 3, 2);
   const alpha = canvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 3;
-    for (let i = -h; i < w + h; i += 16) {
+    ctx.lineWidth = 7;
+    for (let i = -h; i < w + h; i += 40) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
       ctx.lineTo(i + h, h);
@@ -123,17 +123,19 @@ function createNetMaterial(): THREE.MeshStandardMaterial {
       ctx.lineTo(i - h, h);
       ctx.stroke();
     }
-  }, 6, 4);
+  }, 3, 2);
   return new THREE.MeshStandardMaterial({
     map: weave,
     alphaMap: alpha,
-    color: "#f4f1e8",
+    color: "#f7f4ec",
+    emissive: "#f4f1e8",
+    emissiveIntensity: 0.22,
     roughness: 0.86,
     transparent: true,
-    opacity: 0.92,
+    opacity: 1,
     side: THREE.DoubleSide,
     depthWrite: false,
-    alphaTest: 0.18,
+    alphaTest: 0.08,
   });
 }
 
