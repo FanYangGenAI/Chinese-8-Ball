@@ -34,6 +34,12 @@ describe("ten-trial blind test", () => {
       expect(answering.showErrors).toBe(false);
       expect(answering.showEstimateGhost).toBe(false);
       expect(answering.showBlindMarker).toBe(true);
+      const ghostAnswering = sceneVisibility("observe", true, "practice-ghost");
+      expect(ghostAnswering.showTrueGhost).toBe(false);
+      expect(ghostAnswering.showHelpers).toBe(false);
+      expect(ghostAnswering.showErrors).toBe(false);
+      expect(ghostAnswering.showEstimateGhost).toBe(true);
+      expect(ghostAnswering.showBlindMarker).toBe(false);
       const hud = `第 ${index + 1} / 10 题。全部完成前不显示答案。目标袋口：右上角袋。`;
       expect(containsAnswerLeak(hud)).toBe(false);
       expect(hud).not.toMatch(/正确假想球|位置误差|达标率|辅助线/);

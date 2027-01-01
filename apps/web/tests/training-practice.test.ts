@@ -52,6 +52,12 @@ describe("practice layout, placement, and reveal", () => {
     expect(answering.showHelpers).toBe(false);
     expect(answering.showErrors).toBe(false);
     expect(answering.showEstimateGhost).toBe(true);
+    expect(answering.showBlindMarker).toBe(false);
+
+    const crossAnswering = sceneVisibility("observe", true, "blind-marker");
+    expect(crossAnswering.showEstimateGhost).toBe(false);
+    expect(crossAnswering.showBlindMarker).toBe(true);
+    expect(crossAnswering.showTrueGhost).toBe(false);
 
     const revealed = sceneVisibility("reveal", true, "practice-ghost");
     expect(revealed.showTrueGhost).toBe(true);

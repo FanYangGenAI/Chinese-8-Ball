@@ -3,6 +3,9 @@ import type { PersistSession } from "./persist";
 
 const PENDING_BLIND_KEY = "chinese8.pendingBlindSession";
 const SEEN_LAYOUTS_KEY = "chinese8.seenLayouts";
+const MARKER_STYLE_KEY = "chinese8.markerStyle";
+
+export type StoredMarkerStyle = "practice-ghost" | "blind-marker";
 
 export type RecordSource = "user" | "automation";
 
@@ -55,6 +58,15 @@ export function loadPendingBlind(): PersistSession | null {
 
 export function clearPendingBlind(): void {
   window.localStorage.removeItem(PENDING_BLIND_KEY);
+}
+
+export function loadMarkerStyle(): StoredMarkerStyle {
+  const raw = window.localStorage.getItem(MARKER_STYLE_KEY);
+  return raw === "blind-marker" ? "blind-marker" : "practice-ghost";
+}
+
+export function saveMarkerStyle(style: StoredMarkerStyle): void {
+  window.localStorage.setItem(MARKER_STYLE_KEY, style);
 }
 
 function readSeenLayouts(): string[] {
