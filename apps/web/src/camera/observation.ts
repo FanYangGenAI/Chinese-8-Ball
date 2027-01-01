@@ -24,6 +24,26 @@ export function defaultNaturalYawDeg(): number {
   return -68;
 }
 
+export function observationPose(
+  runtime: RuntimeConfig,
+  view: ViewState,
+  layout: { cue: Vec2; object: Vec2; pocketId: PocketId },
+): {
+  eye: { x: number; y: number; z: number };
+  target: { x: number; y: number; z: number };
+  up: { x: number; y: number; z: number };
+} {
+  const target = lookTarget(runtime, layout, view.mode);
+  return {
+    eye: eyePosition(runtime, view, layout, target),
+    target,
+    up:
+      view.mode === "top-down"
+        ? { x: 0, y: 1, z: 0 }
+        : { x: 0, y: 0, z: 1 },
+  };
+}
+
 export function applyObservationCamera(
   camera: THREE.PerspectiveCamera,
   runtime: RuntimeConfig,

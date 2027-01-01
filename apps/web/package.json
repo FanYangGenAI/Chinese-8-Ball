@@ -10,6 +10,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@babylonjs/core": "^9.40.0",
     "@chinese-8-ball/geometry": "workspace:*",
     "@chinese-8-ball/schemas": "workspace:*",
     "three": "^0.188.0",

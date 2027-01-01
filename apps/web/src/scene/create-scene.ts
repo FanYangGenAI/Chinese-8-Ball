@@ -1,7 +1,7 @@
 import { type RuntimeConfig } from "@chinese-8-ball/geometry";
 import * as THREE from "three";
 import { createTableMaterials, type TableMaterials } from "./materials";
-import { createTableModel } from "./table-model";
+import { createJoyFurniture } from "./joy-furniture";
 
 export type BallPose = {
   id: "cue" | "object" | "ghost";
@@ -55,7 +55,7 @@ export function createTableScene(runtime: RuntimeConfig): TableScene {
     disposeGroup(root);
     clothHeightMm = next.table.clothFromFloorMm;
     ballCenterZMm = next.table.ballCenterFromFloorMm;
-    root.add(createTableModel(next, materials));
+    root.add(createJoyFurniture(next));
     for (const mesh of ballMeshes.values()) {
       mesh.position.z = ballCenterZMm;
       root.add(mesh);

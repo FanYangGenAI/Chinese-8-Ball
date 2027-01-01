@@ -13,6 +13,9 @@ import {
 } from "./camera/observation";
 import { loadBrowserRuntimeConfig } from "./config/load-runtime";
 import { createTableScene } from "./scene/create-scene";
+import { createGlbTableScene } from "./scene/scheme-glb";
+import { createBabylonTableView } from "./scene/scheme-babylon";
+import { observationPose } from "./camera/observation";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import "./style.css";
 
@@ -39,6 +42,7 @@ const view: ViewState = {
 };
 
 let revealed = false;
+let scheme: "a" | "b" | "c" = "a";
 const tableScene = createTableScene(runtime);
 const initialShot = shotGeometry(
   LAYOUT.object,
@@ -63,6 +67,8 @@ app.innerHTML = `
       <h1>自然观察瞄准</h1>
       <p class="status" id="status"></p>
       <div class="modes" id="modes"></div>
+      <p class="hint">三个方案使用同一站位和同一球位。先点方案切换，再看同一角度下的外观。</p>
+      <div class="schemes" id="schemes"></div>
       <label class="slider"><span>眼高</span><strong id="eye-value"></strong><input id="eye" type="range" min="1400" max="1800" step="1" /></label>
       <label class="slider"><span>库边顶高</span><strong id="table-top-value"></strong><input id="table-top" type="range" min="800" max="900" step="1" /></label>
       <label class="slider"><span>台面宽度</span><strong id="width-value"></strong><input id="width" type="range" min="1200" max="1400" step="1" /></label>
@@ -73,56 +79,85 @@ app.innerHTML = `
       <p class="hint">默认自然观察，不站到瞄准线上。拖动台面可绕台走动。瞄准线观察和俯视只在揭晓后可用。</p>
       <pre class="meta" id="meta"></pre>
     </aside>
-    <div class="viewport" id="viewport"></div>
+    <div class="viewport" id="viewport">
+      <div class="pane-view active" id="view-a"></div>
+      <div class="pane-view" id="view-b"></div>
+      <canvas class="pane-view" id="view-c"></canvas>
+    </div>
   </div>
 `;
 
 const viewport = document.querySelector<HTMLDivElement>("#viewport");
-if (!viewport) {
-  throw new Error("Missing viewport.");
+const viewA = document.querySelector<HTMLDivElement>("#view-a");
+const viewB = document.querySelector<HTMLDivElement>("#view-b");
+const canvasC = document.querySelector<HTMLCanvasElement>("#view-c");
+if (!viewport || !viewA || !viewB || !canvasC) {
+  throw new Error("Missing comparison viewports.");
 }
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.84;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-viewport.append(renderer.domElement);
-
-const pmrem = new THREE.PMREMGenerator(renderer);
-tableScene.setEnvironment(pmrem.fromScene(new RoomEnvironment(), 0.04).texture);
+const rendererA = createThreeRenderer(viewA);
+const rendererB = createThreeRenderer(viewB);
+const pmrem = new THREE.PMREMGenerator(rendererA);
+const environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+tableScene.setEnvironment(environment);
 
 const camera = new THREE.PerspectiveCamera(view.fovDeg, 1, 20, 20000);
 camera.up.set(0, 0, 1);
+
+let glbScene: Awaited<ReturnType<typeof createGlbTableScene>> | null = null;
+const babylonView = createBabylonTableView(canvasC, runtime);
+
+void createGlbTableScene(runtime).then((scene) => {
+  glbScene = scene;
+  glbScene.setEnvironment(environment);
+  refreshBalls();
+  render();
+});
 
 bindControls();
 resize();
 render();
 window.addEventListener("resize", resize);
 
-let dragging = false;
-let lastX = 0;
-renderer.domElement.addEventListener("pointerdown", (event) => {
-  if (view.mode !== "natural") {
-    return;
-  }
-  dragging = true;
-  lastX = event.clientX;
-  renderer.domElement.setPointerCapture(event.pointerId);
-});
-renderer.domElement.addEventListener("pointermove", (event) => {
-  if (!dragging || view.mode !== "natural") {
-    return;
-  }
-  view.yawDeg += (event.clientX - lastX) * 0.25;
-  lastX = event.clientX;
-  render();
-});
-renderer.domElement.addEventListener("pointerup", () => {
-  dragging = false;
-});
+bindDrag(rendererA.domElement);
+bindDrag(rendererB.domElement);
+bindDrag(canvasC);
+
+function createThreeRenderer(host: HTMLElement): THREE.WebGLRenderer {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.9;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  host.append(renderer.domElement);
+  return renderer;
+}
+
+function bindDrag(target: HTMLElement): void {
+  let dragging = false;
+  let lastX = 0;
+  target.addEventListener("pointerdown", (event) => {
+    if (view.mode !== "natural") {
+      return;
+    }
+    dragging = true;
+    lastX = event.clientX;
+    target.setPointerCapture(event.pointerId);
+  });
+  target.addEventListener("pointermove", (event) => {
+    if (!dragging || view.mode !== "natural") {
+      return;
+    }
+    view.yawDeg += (event.clientX - lastX) * 0.25;
+    lastX = event.clientX;
+    render();
+  });
+  target.addEventListener("pointerup", () => {
+    dragging = false;
+  });
+}
 
 function bindControls(): void {
   const eye = input("#eye");
@@ -185,6 +220,7 @@ function bindControls(): void {
     });
     view.clothHeightMm = runtime.table.clothFromFloorMm;
     tableScene.rebuildTable(runtime);
+    glbScene?.rebuildTable(runtime);
     refreshBalls();
     render();
   });
@@ -195,6 +231,7 @@ function bindControls(): void {
       }),
     });
     tableScene.rebuildTable(runtime);
+    glbScene?.rebuildTable(runtime);
     refreshBalls();
     render();
   });
@@ -203,6 +240,7 @@ function bindControls(): void {
     revealed = true;
     view.mode = "top-down";
     tableScene.setGhostVisible(true);
+    glbScene?.setGhostVisible(true);
     const revealButton = document.querySelector<HTMLButtonElement>("#reveal");
     if (revealButton) {
       revealButton.textContent = "已揭晓核对视角";
@@ -212,6 +250,35 @@ function bindControls(): void {
     render();
   });
   renderModes();
+  renderSchemes();
+}
+
+function renderSchemes(): void {
+  const host = document.querySelector("#schemes");
+  if (!host) {
+    return;
+  }
+  const items: Array<{ id: "a" | "b" | "c"; label: string }> = [
+    { id: "a", label: "方案一：实时精细建模" },
+    { id: "b", label: "方案二：完整桌模文件" },
+    { id: "c", label: "方案三：另一套渲染引擎" },
+  ];
+  host.innerHTML = items
+    .map(
+      (item) =>
+        `<button type="button" data-scheme="${item.id}" class="${scheme === item.id ? "active" : ""}">${item.label}</button>`,
+    )
+    .join("");
+  host.querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      scheme = button.getAttribute("data-scheme") as "a" | "b" | "c";
+      viewA?.classList.toggle("active", scheme === "a");
+      viewB?.classList.toggle("active", scheme === "b");
+      canvasC?.classList.toggle("active", scheme === "c");
+      renderSchemes();
+      resize();
+    });
+  });
 }
 
 function renderModes(): void {
@@ -251,21 +318,33 @@ function refreshBalls(): void {
       LAYOUT.object,
     runtime.table,
   );
-  tableScene.setBalls([
-    { id: "cue", ...LAYOUT.cue },
-    { id: "object", ...LAYOUT.object },
+  const balls = [
+    { id: "cue" as const, ...LAYOUT.cue },
+    { id: "object" as const, ...LAYOUT.object },
     {
-      id: "ghost",
+      id: "ghost" as const,
       x: shot?.ghostCenter.x ?? LAYOUT.object.x,
       y: shot?.ghostCenter.y ?? LAYOUT.object.y,
     },
-  ]);
+  ];
+  tableScene.setBalls(balls);
   tableScene.setGhostVisible(revealed);
+  glbScene?.setBalls(balls);
+  glbScene?.setGhostVisible(revealed);
+  babylonView.setBalls(balls, runtime.table.ballCenterFromFloorMm, revealed);
 }
 
 function render(): void {
   applyObservationCamera(camera, runtime, view, LAYOUT);
-  renderer.render(tableScene.scene, camera);
+  if (scheme === "a") {
+    rendererA.render(tableScene.scene, camera);
+  } else if (scheme === "b" && glbScene) {
+    rendererB.render(glbScene.scene, camera);
+  } else if (scheme === "c") {
+    const pose = observationPose(runtime, view, LAYOUT);
+    babylonView.setCamera(pose.eye, pose.target, pose.up, view.fovDeg);
+    babylonView.render();
+  }
   updateHud();
 }
 
@@ -306,14 +385,17 @@ function updateHud(): void {
 }
 
 function resize(): void {
-  if (!viewport) {
+  if (!viewport || !viewA || !viewB) {
     return;
   }
   const width = viewport.clientWidth;
   const height = viewport.clientHeight;
-  renderer.setSize(width, height, false);
+  rendererA.setSize(width, height, false);
+  rendererB.setSize(width, height, false);
   camera.aspect = width / Math.max(height, 1);
   camera.updateProjectionMatrix();
+  babylonView.resize();
+  babylonView.render();
   render();
 }
 
