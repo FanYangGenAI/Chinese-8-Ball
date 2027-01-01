@@ -9,12 +9,19 @@ import {
   clampViewEyeHeight,
   currentEyePosition,
   currentLookTarget,
+  DEFAULT_TOP_DOWN_HEIGHT_MM,
+  MIN_TOP_DOWN_HEIGHT_MM,
   defaultTrainingView,
+  enterTopDownView,
   evaluateAddress,
   evaluateAddressPose,
+  isDefaultTopDownView,
   isOutsideOuterFrame,
   lookToward,
+  panTopDownView,
   snapToAddress,
+  topDownPanFromDrag,
+  zoomTopDownView,
 } from "../src/camera/training-view";
 import { DEFAULT_LAYOUT } from "../src/training-layout";
 
@@ -172,5 +179,28 @@ describe("training observation and address", () => {
     );
     expect(tooFar.lateralMm).toBeGreaterThan(ADDRESS_LATERAL_TOLERANCE_MM);
     expect(tooFar.addressed).toBe(false);
+  });
+
+  it("pans and zooms the reveal top-down view, then restores the default frame", () => {
+    const runtime = resolveRuntimeConfig({});
+    const topDown = enterTopDownView(defaultTrainingView(runtime));
+    const panned = panTopDownView(topDown, 180, -90);
+    const zoomed = zoomTopDownView(panned, -400);
+    const eye = currentEyePosition(runtime, zoomed, DEFAULT_LAYOUT);
+    expect(eye.x).toBe(180);
+    expect(eye.y).toBe(-90);
+    expect(eye.z).toBe(runtime.table.clothFromFloorMm + DEFAULT_TOP_DOWN_HEIGHT_MM - 400);
+    expect(isDefaultTopDownView(zoomed)).toBe(false);
+    expect(zoomTopDownView(topDown, -5000).topDownHeightMm).toBe(MIN_TOP_DOWN_HEIGHT_MM);
+    const restored = enterTopDownView(zoomed);
+    expect(isDefaultTopDownView(restored)).toBe(true);
+    expect(currentLookTarget(runtime, restored, DEFAULT_LAYOUT)).toEqual({
+      x: 0,
+      y: 0,
+      z: runtime.table.clothFromFloorMm,
+    });
+    const drag = topDownPanFromDrag(40, 20, DEFAULT_TOP_DOWN_HEIGHT_MM, 50, 800);
+    expect(drag.x).toBeLessThan(0);
+    expect(drag.y).toBeGreaterThan(0);
   });
 });

@@ -11,6 +11,9 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { CROUCH_MIN_EYE_HEIGHT_MM } from "../camera/observation";
 import {
+  TOP_DOWN_PAN_STEP_MM,
+  TOP_DOWN_ZOOM_STEP_MM,
+  VIEW_YAW_STEP_DEG,
   applyTrainingCamera,
   clampViewEyeHeight,
   currentEyePosition,
@@ -18,10 +21,16 @@ import {
   cueToObjectDirection,
   defaultTrainingView,
   defaultLookPoint,
+  enterTopDownView,
   evaluateAddress,
+  isDefaultTopDownView,
   leaveAddressToFree,
   lookToward,
+  orbitViewYaw,
+  panTopDownView,
   snapToAddress,
+  topDownPanFromDrag,
+  zoomTopDownView,
   type TrainingViewState,
 } from "../camera/training-view";
 import { loadBrowserRuntimeConfig } from "../config/load-runtime";
@@ -151,7 +160,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。入位后左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。ESC 回到当前视角的默认状态。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -258,7 +267,7 @@ export function startTrainingApp(): void {
       if (phase !== "reveal" && phase !== "blind-summary") {
         return;
       }
-      view = { ...view, mode: "review", reviewTopDown: true, reviewEye: null };
+      view = enterTopDownView(view);
       render();
     });
     document.querySelector("#draw-near")?.addEventListener("click", () => drawBand("near"));
@@ -267,7 +276,7 @@ export function startTrainingApp(): void {
   }
 
   function bindPointer(target: HTMLElement): void {
-    let dragging: "walk" | "cue" | "object" | null = null;
+    let dragging: "walk" | "pan" | "cue" | "object" | null = null;
     let activePointerId: number | null = null;
     let lastX = 0;
     let lastY = 0;
@@ -331,8 +340,10 @@ export function startTrainingApp(): void {
           activePointerId = null;
           return;
         }
-        dragging = "walk";
-        resumeWalkLook();
+        dragging = view.mode === "review" && view.reviewTopDown ? "pan" : "walk";
+        if (dragging === "walk") {
+          resumeWalkLook();
+        }
       }
       target.setPointerCapture(event.pointerId);
     });
@@ -360,6 +371,18 @@ export function startTrainingApp(): void {
         render();
         return;
       }
+      if (dragging === "pan") {
+        const pan = topDownPanFromDrag(
+          dx,
+          dy,
+          view.topDownHeightMm,
+          view.fovDeg,
+          target.clientHeight,
+        );
+        view = panTopDownView(view, pan.x, pan.y);
+        render();
+        return;
+      }
       if (dragging === "walk") {
         view = {
           ...view,
@@ -377,6 +400,11 @@ export function startTrainingApp(): void {
       "wheel",
       (event) => {
         event.preventDefault();
+        if (view.mode === "review" && view.reviewTopDown) {
+          view = zoomTopDownView(view, event.deltaY * 1.1);
+          render();
+          return;
+        }
         if (
           phase !== "reveal" &&
           phase !== "blind-summary" &&
@@ -446,6 +474,11 @@ export function startTrainingApp(): void {
   }
 
   function onKeyDown(event: KeyboardEvent): void {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      resetViewAdjustment();
+      return;
+    }
     if (estimateNudgeActive() && estimate && isNudgeKey(event.key)) {
       const direction = cueToObjectDirection(layout);
       if (!direction) {
@@ -456,12 +489,101 @@ export function startTrainingApp(): void {
       render();
       return;
     }
+    if (adjustViewWithKey(event)) {
+      return;
+    }
     const standUp = event.key === "ArrowUp" || event.key === "w" || event.key === "W";
     const crouchDown = event.key === "ArrowDown" || event.key === "s" || event.key === "S";
     if (standUp || crouchDown) {
       event.preventDefault();
       setEyeHeight(view.eyeHeightMm + (standUp ? 10 : -10));
     }
+  }
+
+  function adjustViewWithKey(event: KeyboardEvent): boolean {
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const stepScale = event.shiftKey ? 3 : 1;
+    if (view.mode === "review" && view.reviewTopDown) {
+      if (key === "a" || key === "ArrowLeft") {
+        event.preventDefault();
+        view = panTopDownView(view, -TOP_DOWN_PAN_STEP_MM * stepScale, 0);
+        render();
+        return true;
+      }
+      if (key === "d" || key === "ArrowRight") {
+        event.preventDefault();
+        view = panTopDownView(view, TOP_DOWN_PAN_STEP_MM * stepScale, 0);
+        render();
+        return true;
+      }
+      if (key === "w" || key === "ArrowUp") {
+        event.preventDefault();
+        view = zoomTopDownView(view, -TOP_DOWN_ZOOM_STEP_MM * stepScale);
+        render();
+        return true;
+      }
+      if (key === "s" || key === "ArrowDown") {
+        event.preventDefault();
+        view = zoomTopDownView(view, TOP_DOWN_ZOOM_STEP_MM * stepScale);
+        render();
+        return true;
+      }
+      return false;
+    }
+    if (key === "a" || key === "ArrowLeft" || key === "d" || key === "ArrowRight") {
+      event.preventDefault();
+      const delta = (key === "a" || key === "ArrowLeft" ? -1 : 1) * VIEW_YAW_STEP_DEG * stepScale;
+      if (view.mode === "address") {
+        view = leaveAddressToFree(runtime, view, layout);
+      }
+      if (phase === "reveal" || phase === "blind-summary") {
+        view = { ...view, mode: "review", reviewEye: null };
+      }
+      view = orbitViewYaw(view, delta);
+      resumeWalkLook();
+      return true;
+    }
+    return false;
+  }
+
+  function resetViewAdjustment(): void {
+    if (view.mode === "review" && view.reviewTopDown) {
+      if (!isDefaultTopDownView(view)) {
+        view = enterTopDownView(view);
+        render();
+        return;
+      }
+      if (lastConfirmEye) {
+        view = {
+          ...view,
+          mode: "review",
+          reviewTopDown: false,
+          reviewEye: lastConfirmEye,
+          eyeHeightMm: lastConfirmEye.z,
+        };
+        render();
+      }
+      return;
+    }
+    if (phase === "reveal" || phase === "blind-summary") {
+      if (lastConfirmEye) {
+        view = {
+          ...defaultTrainingView(runtime),
+          mode: "review",
+          reviewEye: lastConfirmEye,
+          eyeHeightMm: lastConfirmEye.z,
+        };
+        render();
+      }
+      return;
+    }
+    if (view.mode === "address") {
+      view = snapToAddress(runtime, defaultTrainingView(runtime), layout);
+      render();
+      return;
+    }
+    view = defaultTrainingView(runtime);
+    render();
   }
 
   function startTrial(): void {

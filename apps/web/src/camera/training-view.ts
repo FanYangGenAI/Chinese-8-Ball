@@ -13,6 +13,13 @@ export const ADDRESS_BEHIND_MIN_MM = 500;
 export const ADDRESS_BEHIND_MAX_MM = 1000;
 export const ADDRESS_LOOK_CORRIDOR_MM = 180;
 export const OUTER_FRAME_MARGIN_MM = 40;
+export const DEFAULT_TOP_DOWN_HEIGHT_MM = 2200;
+export const MIN_TOP_DOWN_HEIGHT_MM = 700;
+export const MAX_TOP_DOWN_HEIGHT_MM = 4200;
+export const TOP_DOWN_PAN_LIMIT_MM = 900;
+export const TOP_DOWN_PAN_STEP_MM = 80;
+export const TOP_DOWN_ZOOM_STEP_MM = 140;
+export const VIEW_YAW_STEP_DEG = 4;
 
 export type Vec3 = { x: number; y: number; z: number };
 
@@ -32,6 +39,8 @@ export type TrainingViewState = {
   fovDeg: number;
   reviewTopDown: boolean;
   reviewEye: Vec3 | null;
+  topDownCenter: Vec2;
+  topDownHeightMm: number;
 };
 
 export type AddressCheck = {
@@ -64,6 +73,8 @@ export function defaultTrainingView(runtime: RuntimeConfig): TrainingViewState {
     fovDeg: runtime.display.fovDeg,
     reviewTopDown: false,
     reviewEye: null,
+    topDownCenter: { x: 0, y: 0 },
+    topDownHeightMm: DEFAULT_TOP_DOWN_HEIGHT_MM,
   };
 }
 
@@ -153,7 +164,11 @@ export function currentEyePosition(
     return addressEyePosition(layout, view.eyeHeightMm);
   }
   if (view.mode === "review" && view.reviewTopDown) {
-    return { x: 0, y: 0, z: runtime.table.clothFromFloorMm + 2200 };
+    return {
+      x: view.topDownCenter.x,
+      y: view.topDownCenter.y,
+      z: runtime.table.clothFromFloorMm + view.topDownHeightMm,
+    };
   }
   if (view.mode === "review") {
     if (view.reviewEye) {
@@ -174,7 +189,11 @@ export function currentLookTarget(
   layout: TrainingLayoutPose,
 ): Vec3 {
   if (view.mode === "review" && view.reviewTopDown) {
-    return { x: 0, y: 0, z: runtime.table.clothFromFloorMm };
+    return {
+      x: view.topDownCenter.x,
+      y: view.topDownCenter.y,
+      z: runtime.table.clothFromFloorMm,
+    };
   }
   const eye = currentEyePosition(runtime, view, layout);
   const heading = lookHeadingForView(runtime, view, layout, eye);
@@ -314,6 +333,80 @@ export function leaveAddressToFree(
   };
 }
 
+export function enterTopDownView(view: TrainingViewState): TrainingViewState {
+  return {
+    ...view,
+    mode: "review",
+    reviewTopDown: true,
+    reviewEye: null,
+    topDownCenter: { x: 0, y: 0 },
+    topDownHeightMm: DEFAULT_TOP_DOWN_HEIGHT_MM,
+  };
+}
+
+export function isDefaultTopDownView(view: TrainingViewState): boolean {
+  return (
+    view.reviewTopDown &&
+    Math.abs(view.topDownCenter.x) < 0.5 &&
+    Math.abs(view.topDownCenter.y) < 0.5 &&
+    Math.abs(view.topDownHeightMm - DEFAULT_TOP_DOWN_HEIGHT_MM) < 0.5
+  );
+}
+
+export function panTopDownView(
+  view: TrainingViewState,
+  dxMm: number,
+  dyMm: number,
+): TrainingViewState {
+  return {
+    ...view,
+    topDownCenter: {
+      x: clamp(view.topDownCenter.x + dxMm, -TOP_DOWN_PAN_LIMIT_MM, TOP_DOWN_PAN_LIMIT_MM),
+      y: clamp(view.topDownCenter.y + dyMm, -TOP_DOWN_PAN_LIMIT_MM, TOP_DOWN_PAN_LIMIT_MM),
+    },
+  };
+}
+
+export function zoomTopDownView(
+  view: TrainingViewState,
+  deltaMm: number,
+): TrainingViewState {
+  return {
+    ...view,
+    topDownHeightMm: clamp(
+      view.topDownHeightMm + deltaMm,
+      MIN_TOP_DOWN_HEIGHT_MM,
+      MAX_TOP_DOWN_HEIGHT_MM,
+    ),
+  };
+}
+
+export function topDownPanFromDrag(
+  dxPx: number,
+  dyPx: number,
+  heightMm: number,
+  fovDeg: number,
+  viewportHeightPx: number,
+): Vec2 {
+  const visibleHeightMm =
+    2 * heightMm * Math.tan((fovDeg * Math.PI) / 360);
+  const mmPerPx = visibleHeightMm / Math.max(viewportHeightPx, 1);
+  return {
+    x: -dxPx * mmPerPx,
+    y: dyPx * mmPerPx,
+  };
+}
+
+export function orbitViewYaw(
+  view: TrainingViewState,
+  deltaDeg: number,
+): TrainingViewState {
+  return {
+    ...view,
+    yawDeg: view.yawDeg + deltaDeg,
+  };
+}
+
 export function applyTrainingCamera(
   camera: THREE.PerspectiveCamera,
   runtime: RuntimeConfig,
@@ -428,6 +521,10 @@ function standPointOnRail(
     x: dirX * ty,
     y: signY * (halfWidth + distanceMm),
   };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
 
 function nearestStanceDistanceMm(runtime: RuntimeConfig, point: Vec2): number {
