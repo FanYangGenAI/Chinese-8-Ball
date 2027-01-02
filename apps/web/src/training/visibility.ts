@@ -6,26 +6,36 @@ export type TrainingPhase =
 
 export type MarkerStyle = "none" | "practice-ghost" | "blind-marker";
 
+export type DrillKind = "none" | "radial" | "angular";
+
 export type SceneVisibility = {
   showTrueGhost: boolean;
   showEstimateGhost: boolean;
   showBlindMarker: boolean;
   showHelpers: boolean;
   showErrors: boolean;
+  showPottingGuide: boolean;
+  showDistanceCircle: boolean;
 };
 
 export function sceneVisibility(
   phase: TrainingPhase,
   estimatePlaced: boolean,
   markerStyle: MarkerStyle,
+  drill: DrillKind = "none",
 ): SceneVisibility {
   const revealed = phase === "reveal" || phase === "blind-summary";
+  const radialAnswering = drill === "radial" && phase === "observe";
+  const angularAnswering = drill === "angular" && phase === "observe";
+  const answeringMarker = radialAnswering ? "blind-marker" : markerStyle;
   return {
     showTrueGhost: revealed,
-    showEstimateGhost: estimatePlaced && markerStyle === "practice-ghost",
-    showBlindMarker: estimatePlaced && markerStyle === "blind-marker",
+    showEstimateGhost: estimatePlaced && answeringMarker === "practice-ghost",
+    showBlindMarker: estimatePlaced && answeringMarker === "blind-marker",
     showHelpers: revealed,
     showErrors: revealed,
+    showPottingGuide: revealed || radialAnswering,
+    showDistanceCircle: angularAnswering,
   };
 }
 

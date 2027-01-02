@@ -9,7 +9,13 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 SCHEMA_VERSION = "1.1.0"
 SUPPORTED_SCHEMA_VERSIONS = {"1.0.0", "1.1.0"}
 THRESHOLD_MM = 10.0
-SessionMode = Literal["practice", "blind_test", "motor_baseline"]
+SessionMode = Literal[
+    "practice",
+    "blind_test",
+    "motor_baseline",
+    "radial_training",
+    "angular_training",
+]
 RecordSource = Literal["user", "automation", "legacy"]
 
 
@@ -110,8 +116,8 @@ class TrainingSessionIn(BaseModel):
         indexes = [trial.trialIndex for trial in self.trials]
         if sorted(indexes) != list(range(self.trialCount)):
             raise ValueError("trialIndex values must be 0..trialCount-1")
-        if self.mode == "practice":
-            if self.schemaVersion == "1.0.0":
+        if self.mode in {"practice", "radial_training", "angular_training"}:
+            if self.schemaVersion == "1.0.0" and self.mode == "practice":
                 return self
             if any(
                 value is not None
@@ -122,7 +128,7 @@ class TrainingSessionIn(BaseModel):
                     self.accuracy15mm,
                 )
             ):
-                raise ValueError("practice accuracy must stay empty")
+                raise ValueError(f"{self.mode} accuracy must stay empty")
             return self
         if self.mode == "motor_baseline":
             if any(

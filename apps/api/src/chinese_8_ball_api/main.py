@@ -128,10 +128,10 @@ def append_training_trial(session_id: UUID, trial: TrainingTrialIn) -> dict[str,
         ).fetchone()
         if session is None:
             raise HTTPException(status_code=404, detail="session not found")
-        if session["mode"] != "practice":
+        if session["mode"] not in {"practice", "radial_training", "angular_training"}:
             raise HTTPException(
                 status_code=400,
-                detail="only practice sessions accept appended trials",
+                detail="only open training sessions accept appended trials",
             )
         existing = connection.execute(
             """

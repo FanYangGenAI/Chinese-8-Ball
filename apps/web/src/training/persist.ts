@@ -68,7 +68,12 @@ export type PersistTrial = {
 
 export type PersistSession = {
   id: string;
-  mode: "practice" | "blind_test" | "motor_baseline";
+  mode:
+    | "practice"
+    | "blind_test"
+    | "motor_baseline"
+    | "radial_training"
+    | "angular_training";
   schemaVersion: string;
   geometryVersion: string;
   randomSeed: number | null;
@@ -158,6 +163,32 @@ export function practiceSessionPayload(
   return {
     id: sessionId,
     mode: "practice",
+    schemaVersion: TRAINING_SCHEMA_VERSION,
+    geometryVersion: GEOMETRY_VERSION,
+    randomSeed,
+    ...snapshots(runtime, viewport),
+    thresholdMm: 10,
+    trialCount: 0,
+    withinThresholdCount: null,
+    accuracy5mm: null,
+    accuracy10mm: null,
+    accuracy15mm: null,
+    source,
+    trials: [],
+  };
+}
+
+export function ablationSessionPayload(
+  sessionId: string,
+  mode: "radial_training" | "angular_training",
+  runtime: RuntimeConfig,
+  viewport: { width: number; height: number },
+  source: RecordSource,
+  randomSeed: number,
+): PersistSession {
+  return {
+    id: sessionId,
+    mode,
     schemaVersion: TRAINING_SCHEMA_VERSION,
     geometryVersion: GEOMETRY_VERSION,
     randomSeed,

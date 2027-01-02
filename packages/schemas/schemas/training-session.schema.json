@@ -23,7 +23,7 @@
   ],
   "properties": {
     "id": { "type": "string", "minLength": 1 },
-    "mode": { "enum": ["practice", "blind_test", "motor_baseline"] },
+    "mode": { "enum": ["practice", "blind_test", "motor_baseline", "radial_training", "angular_training"] },
     "schemaVersion": { "type": "string", "minLength": 1 },
     "geometryVersion": { "type": "string", "minLength": 1 },
     "randomSeed": { "type": ["integer", "null"] },

@@ -55,6 +55,11 @@ import {
 } from "./blind";
 import { DrawLayoutError, drawBandLayout } from "./draw";
 import {
+  constrainAngularEstimate,
+  constrainRadialEstimate,
+  nudgeAblationEstimate,
+} from "./ablation";
+import {
   formatOptionalDeg,
   formatPocketConclusion,
   formatThicknessConclusion,
@@ -76,6 +81,7 @@ import {
   trainingSource,
 } from "./local-store";
 import {
+  ablationSessionPayload,
   blindSessionPayload,
   motorBaselineSessionPayload,
   postPracticeTrial,
@@ -90,6 +96,7 @@ import { dequeuePracticeTrial, enqueuePracticeTrial } from "./practice-queue";
 import { TrialTelemetry } from "./trial-telemetry";
 import {
   sceneVisibility,
+  type DrillKind,
   type MarkerStyle,
   type TrainingPhase,
 } from "./visibility";
@@ -103,7 +110,7 @@ type ActiveLayout = {
   seed?: number;
 };
 
-type SessionMode = "practice" | "blind" | "motor";
+type SessionMode = "practice" | "blind" | "motor" | "radial" | "angular";
 
 export function startTrainingApp(): void {
   const app = document.querySelector<HTMLDivElement>("#app");
@@ -146,6 +153,12 @@ export function startTrainingApp(): void {
   let practiceTrialIndex = 0;
   let practiceQueue: PersistTrial[] = [];
   let practiceFlushing = false;
+  let drillSessionId: string | null = null;
+  let drillSessionCreated = false;
+  let drillSessionMode: "radial_training" | "angular_training" | null = null;
+  let drillTrialIndex = 0;
+  let drillQueue: PersistTrial[] = [];
+  let drillFlushing = false;
   let lastConfirmEye: { x: number; y: number; z: number } | null = null;
   let motorRecords: PersistTrial[] = [];
   let motorIndex = 0;
@@ -165,6 +178,8 @@ export function startTrainingApp(): void {
         <p class="place-flag" id="place-flag">可放置：关闭</p>
         <div class="actions">
           <button id="mode-practice" type="button" class="active">练习模式</button>
+          <button id="mode-radial" type="button">径向专项</button>
+          <button id="mode-angular" type="button">角度专项</button>
           <button id="mode-blind" type="button">十次盲测</button>
           <button id="mode-motor" type="button">操作基线</button>
         </div>
@@ -197,7 +212,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。放置标记可在假想球和进球点之间选择，练习、盲测和操作基线共用这一选择。操作基线会显示可见目标点，结果单独入库。操作基线进行中可点“退出基线”或切回练习模式。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。放置标记可在假想球和进球点之间选择，练习、盲测和操作基线共用这一选择。径向专项作答时固定使用进球点，并给出进球线，估计点只能沿进球线移动。角度专项作答时给出一个球径圆周，估计点只能沿圆周移动，进球线等到确认后再显示。专项成绩单独入库，不计入盲测达标率。操作基线会显示可见目标点，结果单独入库。操作基线进行中可点“退出基线”或切回练习模式。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -241,6 +256,52 @@ export function startTrainingApp(): void {
 
   function markerStyle(): MarkerStyle {
     return selectedMarkerStyle === "blind-marker" ? "blind-marker" : "practice-ghost";
+  }
+
+  function layoutSetupMode(): boolean {
+    return sessionMode === "practice" || sessionMode === "radial" || sessionMode === "angular";
+  }
+
+  function drillKind(): DrillKind {
+    if (sessionMode === "radial" || sessionMode === "angular") {
+      return sessionMode;
+    }
+    return "none";
+  }
+
+  function answeringMarkerStyle(): MarkerStyle {
+    if (sessionMode === "radial") {
+      return "blind-marker";
+    }
+    return markerStyle();
+  }
+
+  function currentDrillTruth() {
+    return layoutTruth(runtime, layout, layout.distanceBand);
+  }
+
+  function constrainEstimate(raw: Vec2): Vec2 {
+    const truth = currentDrillTruth();
+    if (!truth) {
+      return raw;
+    }
+    if (sessionMode === "radial") {
+      return constrainRadialEstimate(
+        raw,
+        layout.object,
+        truth.pottingDirection,
+        runtime.table,
+      );
+    }
+    if (sessionMode === "angular") {
+      return constrainAngularEstimate(
+        raw,
+        layout.object,
+        truth.pottingDirection,
+        runtime.table.ballDiameterMm,
+      );
+    }
+    return raw;
   }
 
   function markerChoiceLocked(): boolean {
@@ -318,8 +379,19 @@ export function startTrainingApp(): void {
       if (blindInProgress() || !confirmLeaveMotor()) {
         return;
       }
-      sessionMode = "practice";
-      resetToSetup();
+      resetToSetup("practice");
+    });
+    document.querySelector("#mode-radial")?.addEventListener("click", () => {
+      if (blindInProgress() || !confirmLeaveMotor()) {
+        return;
+      }
+      resetToSetup("radial");
+    });
+    document.querySelector("#mode-angular")?.addEventListener("click", () => {
+      if (blindInProgress() || !confirmLeaveMotor()) {
+        return;
+      }
+      resetToSetup("angular");
     });
     document.querySelector("#mode-blind")?.addEventListener("click", () => {
       if (blindInProgress() || !confirmLeaveMotor()) {
@@ -384,13 +456,13 @@ export function startTrainingApp(): void {
           if (!confirmLeaveMotor()) {
             return;
           }
-          resetToSetup();
+          resetToSetup("practice");
           return;
         }
         resetMotorIdle();
         return;
       }
-      resetToSetup();
+      resetToSetup(sessionMode === "radial" || sessionMode === "angular" ? sessionMode : "practice");
     });
     document.querySelector("#retry-persist")?.addEventListener("click", () => {
       if (sessionMode === "blind" || pendingBlindPayload) {
@@ -402,6 +474,7 @@ export function startTrainingApp(): void {
         return;
       }
       void flushPracticeQueue();
+      void flushDrillQueue();
     });
     document.querySelector("#review-top")?.addEventListener("click", () => {
       if (phase !== "reveal" && phase !== "blind-summary") {
@@ -438,7 +511,7 @@ export function startTrainingApp(): void {
         pointerNdc(event, target),
         runtime.table.ballCenterFromFloorMm,
       );
-      if (phase === "setup" && sessionMode === "practice" && event.button === 0 && hit) {
+      if (phase === "setup" && layoutSetupMode() && event.button === 0 && hit) {
         if (near(hit, layout.cue)) {
           dragging = "cue";
         } else if (near(hit, layout.object)) {
@@ -448,7 +521,7 @@ export function startTrainingApp(): void {
       if (
         !dragging &&
         phase === "setup" &&
-        sessionMode === "practice" &&
+        layoutSetupMode() &&
         event.button === 0
       ) {
         const clothHit = pickHorizontalPlane(
@@ -470,8 +543,8 @@ export function startTrainingApp(): void {
           evaluateAddress(runtime, view, layout).addressed
         ) {
           if (hit) {
-            estimate = hit;
-            trialTelemetry?.recordPlacement(hit, Date.now());
+            estimate = constrainEstimate(hit);
+            trialTelemetry?.recordPlacement(estimate, Date.now());
             render();
           }
           activePointerId = null;
@@ -643,7 +716,24 @@ export function startTrainingApp(): void {
         return;
       }
       event.preventDefault();
-      estimate = nudgeEstimate(estimate, event.key, direction, nudgeStepMm(event.shiftKey));
+      if (sessionMode === "radial" || sessionMode === "angular") {
+        const truth = currentDrillTruth();
+        if (!truth) {
+          return;
+        }
+        estimate = nudgeAblationEstimate(
+          estimate,
+          event.key,
+          sessionMode,
+          layout.object,
+          truth.pottingDirection,
+          runtime.table.ballDiameterMm,
+          runtime.table,
+          nudgeStepMm(event.shiftKey),
+        );
+      } else {
+        estimate = nudgeEstimate(estimate, event.key, direction, nudgeStepMm(event.shiftKey));
+      }
       trialTelemetry?.recordNudge();
       render();
       return;
@@ -743,7 +833,7 @@ export function startTrainingApp(): void {
   }
 
   function startTrial(): void {
-    if (sessionMode !== "practice") {
+    if (!layoutSetupMode()) {
       return;
     }
     const legality = layoutLegality(runtime, layout);
@@ -754,6 +844,14 @@ export function startTrainingApp(): void {
     }
     currentSeenBefore = hasSeenLayout(layoutSeenKey(layout.pocketId, layout.cue, layout.object));
     currentDrawSeed = layout.seed ?? null;
+    if (sessionMode === "radial") {
+      beginObserve("进球线已给出。请只估计假想球球心离目标球有多远，估计点会停在进球线上。");
+      return;
+    }
+    if (sessionMode === "angular") {
+      beginObserve("距离已固定为一个球径。请只判断进球线的反向，估计点会停在目标球外侧的圆周上。");
+      return;
+    }
     beginObserve("自由观察后回到击球线附近，即可放置估计点。");
   }
 
@@ -861,6 +959,18 @@ export function startTrainingApp(): void {
       reviewTopDown: false,
       reviewEye: eye,
     };
+    if (sessionMode === "radial") {
+      statusNote = "已确认。径向误差为负表示假想球球心偏近，为正表示偏远。";
+      render();
+      enqueueConfirmedDrillTrial(eye, extras);
+      return;
+    }
+    if (sessionMode === "angular") {
+      statusNote = "已确认。方向角表示进球线反向判断偏了多少、偏哪一侧。";
+      render();
+      enqueueConfirmedDrillTrial(eye, extras);
+      return;
+    }
     statusNote = "已确认。现在可以对照估计点与正确假想球。";
     render();
     enqueueConfirmedPracticeTrial(eye, extras);
@@ -876,8 +986,11 @@ export function startTrainingApp(): void {
     return window.confirm("操作基线尚未完成或尚未入库。离开将丢弃本次记录？");
   }
 
-  function resetToSetup(): void {
-    sessionMode = "practice";
+  function resetToSetup(nextMode: SessionMode = "practice"): void {
+    sessionMode =
+      nextMode === "radial" || nextMode === "angular" || nextMode === "practice"
+        ? nextMode
+        : "practice";
     phase = "setup";
     estimate = null;
     confirmEyeHeightMm = null;
@@ -885,8 +998,13 @@ export function startTrainingApp(): void {
     motorIndex = 0;
     motorSessionId = null;
     view = defaultTrainingView(runtime);
-    statusNote = "先布置白球、目标球和目标袋口，确认合法后再开始作答。";
-    if (practiceQueue.length === 0) {
+    statusNote =
+      sessionMode === "radial"
+        ? "径向专项：先布置球位。作答时会给出进球线，只判断一个球径的远近。"
+        : sessionMode === "angular"
+          ? "角度专项：先布置球位。作答时距离固定为一个球径，只判断进球线反向。"
+          : "先布置白球、目标球和目标袋口，确认合法后再开始作答。";
+    if (practiceQueue.length === 0 && drillQueue.length === 0) {
       persistNote = "";
       persistFailed = false;
     }
@@ -1044,7 +1162,7 @@ export function startTrainingApp(): void {
   }
 
   function drawBand(band: "near" | "mid" | "far"): void {
-    if (sessionMode !== "practice" || phase !== "setup") {
+    if (!layoutSetupMode() || phase !== "setup") {
       return;
     }
     try {
@@ -1052,7 +1170,7 @@ export function startTrainingApp(): void {
       drawSeed += 1;
       layout = { ...drawn, seed: drawn.seed };
       currentDrawSeed = drawn.seed;
-      resetToSetup();
+      resetToSetup(sessionMode);
       statusNote = `已抽取${bandLabel(band)}题。`;
       render();
     } catch (error) {
@@ -1075,7 +1193,7 @@ export function startTrainingApp(): void {
     ).join("");
     host.querySelectorAll("button").forEach((button) => {
       button.addEventListener("click", () => {
-        if (phase !== "setup" || sessionMode !== "practice") {
+        if (phase !== "setup" || !layoutSetupMode()) {
           return;
         }
         selectPocket(button.getAttribute("data-pocket") as PocketId);
@@ -1094,7 +1212,7 @@ export function startTrainingApp(): void {
     ).join("");
     host.querySelectorAll("button").forEach((button) => {
       button.addEventListener("click", () => {
-        if (sessionMode !== "practice" || phase !== "setup") {
+        if (!layoutSetupMode() || phase !== "setup") {
           return;
         }
         const preset = PRESET_LAYOUTS.find(
@@ -1111,7 +1229,7 @@ export function startTrainingApp(): void {
           distanceBand: "preset",
         };
         currentDrawSeed = null;
-        resetToSetup();
+        resetToSetup(sessionMode);
         renderPockets();
       });
     });
@@ -1128,7 +1246,12 @@ export function startTrainingApp(): void {
     ]);
     tableScene.setGhostVisible(false);
     const truth = layoutTruth(runtime, layout, layout.distanceBand);
-    const visibility = sceneVisibility(phase, Boolean(estimate), markerStyle());
+    const visibility = sceneVisibility(
+      phase,
+      Boolean(estimate),
+      answeringMarkerStyle(),
+      drillKind(),
+    );
     const showMotorTarget = sessionMode === "motor" && phase === "observe";
     const pocketShot =
       visibility.showHelpers && estimate
@@ -1156,7 +1279,10 @@ export function startTrainingApp(): void {
         showBlindMarker: visibility.showBlindMarker,
         showTrueGhost: visibility.showTrueGhost || showMotorTarget,
         showHelpers: visibility.showHelpers,
+        showPottingGuide: visibility.showPottingGuide,
+        showDistanceCircle: visibility.showDistanceCircle,
         showTargetPocket: true,
+        ballDiameterMm: runtime.table.ballDiameterMm,
       },
       runtime.table.ballCenterFromFloorMm,
     );
@@ -1187,11 +1313,13 @@ export function startTrainingApp(): void {
     }
     setText("#status", statusText(address.addressed, legality.legal, legality.issues));
     toggleDisabled("#confirm", !(canPlace && estimate));
-    toggleDisabled("#start-trial", sessionMode !== "practice" || phase !== "setup" || !legality.legal);
+    toggleDisabled("#start-trial", !layoutSetupMode() || phase !== "setup" || !legality.legal);
     toggleDisabled("#start-blind", !(sessionMode === "blind" && phase === "setup" && !blindResultsLocked()));
     toggleDisabled("#start-motor", !(sessionMode === "motor" && phase === "setup"));
     toggleDisabled("#mode-blind", blindInProgress());
     toggleDisabled("#mode-practice", blindInProgress());
+    toggleDisabled("#mode-radial", blindInProgress());
+    toggleDisabled("#mode-angular", blindInProgress());
     toggleDisabled("#mode-motor", blindInProgress());
     toggleDisabled(
       "#snap-address",
@@ -1214,7 +1342,7 @@ export function startTrainingApp(): void {
     }
     toggleDisabled(
       "#next-trial",
-      sessionMode === "practice"
+      layoutSetupMode()
         ? phase !== "reveal"
         : sessionMode === "motor"
           ? phase !== "reveal" && phase !== "observe"
@@ -1224,23 +1352,28 @@ export function startTrainingApp(): void {
       "#retry-persist",
       !(
         persistFailed &&
-        (pendingBlindPayload !== null || practiceQueue.length > 0 || sessionMode === "motor")
+        (pendingBlindPayload !== null ||
+          practiceQueue.length > 0 ||
+          drillQueue.length > 0 ||
+          sessionMode === "motor")
       ),
     );
-    toggleDisabled("#draw-near", sessionMode !== "practice" || phase !== "setup");
-    toggleDisabled("#draw-mid", sessionMode !== "practice" || phase !== "setup");
-    toggleDisabled("#draw-far", sessionMode !== "practice" || phase !== "setup");
+    toggleDisabled("#draw-near", !layoutSetupMode() || phase !== "setup");
+    toggleDisabled("#draw-mid", !layoutSetupMode() || phase !== "setup");
+    toggleDisabled("#draw-far", !layoutSetupMode() || phase !== "setup");
     document.querySelector("#mode-practice")?.classList.toggle("active", sessionMode === "practice");
+    document.querySelector("#mode-radial")?.classList.toggle("active", sessionMode === "radial");
+    document.querySelector("#mode-angular")?.classList.toggle("active", sessionMode === "angular");
     document.querySelector("#mode-blind")?.classList.toggle("active", sessionMode === "blind");
     document.querySelector("#mode-motor")?.classList.toggle("active", sessionMode === "motor");
     document.querySelector("#marker-ghost")?.classList.toggle("active", markerStyle() === "practice-ghost");
     document.querySelector("#marker-cross")?.classList.toggle("active", markerStyle() === "blind-marker");
     toggleDisabled("#marker-ghost", markerChoiceLocked());
     toggleDisabled("#marker-cross", markerChoiceLocked());
-    setHidden("#start-trial", sessionMode !== "practice");
+    setHidden("#start-trial", !layoutSetupMode());
     setHidden("#start-blind", sessionMode !== "blind");
     setHidden("#start-motor", sessionMode !== "motor");
-    const setupVisible = sessionMode === "practice";
+    const setupVisible = layoutSetupMode();
     const canEditLayout = setupVisible && phase === "setup";
     setHidden("#setup-actions", !setupVisible);
     setHidden("#pockets", !setupVisible);
@@ -1264,12 +1397,15 @@ export function startTrainingApp(): void {
       if (sessionMode === "blind" && phase !== "blind-summary" && phase !== "reveal") {
         lines.push(`trial: ${Math.min(blindIndex + 1, 10)} / 10`);
       }
-      if (phase === "setup" && sessionMode === "practice") {
+      if (phase === "setup" && layoutSetupMode()) {
         lines.push(
           legality.legal
             ? "layout legal"
             : `layout illegal: ${legality.issues.map(layoutIssueLabel).join(", ")}`,
         );
+      }
+      if (drillQueue.length > 0) {
+        lines.push(`专项待写入：${drillQueue.length} 题`);
       }
       if ((phase === "reveal" || phase === "blind-summary") && estimate) {
         const truth = layoutTruth(runtime, layout, layout.distanceBand);
@@ -1295,7 +1431,12 @@ export function startTrainingApp(): void {
     if (!host) {
       return;
     }
-    const visibility = sceneVisibility(phase, Boolean(estimate), markerStyle());
+    const visibility = sceneVisibility(
+      phase,
+      Boolean(estimate),
+      answeringMarkerStyle(),
+      drillKind(),
+    );
     if (!visibility.showErrors || !estimate) {
       host.innerHTML = "";
       return;
@@ -1338,9 +1479,13 @@ export function startTrainingApp(): void {
       <p class="legend"><span class="swatch window"></span>绿线：两帮之间的入球区间</p>
       <p class="legend"><span class="swatch hit"></span>青点：预瞄会打到的位置</p>
       <p>球心位置误差：${errors.positionErrorMm.toFixed(2)} mm</p>
-      <p>径向误差：${errors.radialErrorMm.toFixed(2)} mm</p>
+      <p>径向误差：${errors.radialErrorMm.toFixed(2)} mm${
+        sessionMode === "radial" ? "（本项专项主看这一项）" : ""
+      }</p>
       <p>切向误差：${errors.tangentialErrorMm.toFixed(2)} mm</p>
-      <p>方向角：${formatOptionalDeg(errors.directionErrorDeg)}</p>
+      <p>方向角：${formatOptionalDeg(errors.directionErrorDeg)}${
+        sessionMode === "angular" ? "（本项专项主看这一项）" : ""
+      }</p>
       <p>瞄准方向误差：${formatOptionalDeg(errors.aimDirectionErrorDeg)}</p>
       <p>厚薄结论：${thickness}</p>
       <p>${hitText}</p>
@@ -1405,6 +1550,16 @@ export function startTrainingApp(): void {
     }
     const pocket = `目标袋口：${pocketLabel(layout.pocketId)}。`;
     if (addressed) {
+      if (sessionMode === "radial") {
+        return estimate
+          ? `已放置估计点，可用上下键沿进球线微调后确认。${pocket}`
+          : `已回到击球线附近，请沿进球线放置估计点。${pocket}`;
+      }
+      if (sessionMode === "angular") {
+        return estimate
+          ? `已放置估计点，可用左右键沿圆周微调后确认。${pocket}`
+          : `已回到击球线附近，请在圆周上放置估计点。${pocket}`;
+      }
       return estimate
         ? `已放置估计点，可用 WASD 或方向键微调后确认。${pocket}`
         : `已回到击球线附近，请放置估计点。${pocket}`;
@@ -1413,7 +1568,7 @@ export function startTrainingApp(): void {
   }
 
   function selectPocket(pocketId: PocketId): void {
-    if (phase !== "setup" || sessionMode !== "practice") {
+    if (phase !== "setup" || !layoutSetupMode()) {
       return;
     }
     layout = {
@@ -1565,6 +1720,113 @@ export function startTrainingApp(): void {
     blindSummary = summarizeBlindTest(blindRecords);
     estimate = blindRecords[9]?.estimate ?? null;
     render();
+  }
+
+  function enqueueConfirmedDrillTrial(
+    eye: { x: number; y: number; z: number },
+    extras: TrialPersistExtras,
+  ): void {
+    if (!estimate || (sessionMode !== "radial" && sessionMode !== "angular")) {
+      return;
+    }
+    const truth = layoutTruth(runtime, layout, layout.distanceBand);
+    if (!truth) {
+      return;
+    }
+    const errors = aimErrors({
+      estimate,
+      objectCenter: layout.object,
+      pocketAim: truth.pocketAim,
+      cueCenter: layout.cue,
+      table: runtime.table,
+    });
+    if (!errors) {
+      return;
+    }
+    const persistMode = sessionMode === "radial" ? "radial_training" : "angular_training";
+    if (!drillSessionId || drillSessionMode !== persistMode) {
+      drillSessionId = crypto.randomUUID();
+      drillSessionCreated = false;
+      drillSessionMode = persistMode;
+      drillTrialIndex = 0;
+    }
+    drillQueue = enqueuePracticeTrial(
+      drillQueue,
+      practiceTrialPayload({
+        sessionId: drillSessionId,
+        trialIndex: drillTrialIndex,
+        layoutId: layout.id,
+        distanceBand: layout.distanceBand,
+        pocketId: layout.pocketId,
+        cue: layout.cue,
+        object: layout.object,
+        estimate,
+        truth,
+        errors: {
+          positionErrorMm: errors.positionErrorMm,
+          radialErrorMm: errors.radialErrorMm,
+          tangentialErrorMm: errors.tangentialErrorMm,
+          directionErrorDeg: errors.directionErrorDeg,
+          aimDirectionErrorDeg: errors.aimDirectionErrorDeg,
+          thicknessKind: errors.thickness.kind,
+          thicknessDelta:
+            errors.thickness.kind === "hit" || errors.thickness.kind === "graze"
+              ? errors.thickness.thicknessDelta
+              : null,
+        },
+        elapsedMs: extras.telemetry.elapsedMs,
+        addressEye: eye,
+        extras: {
+          ...extras,
+          markerStyle: answeringMarkerStyle(),
+        },
+      }),
+    );
+    drillTrialIndex += 1;
+    void flushDrillQueue();
+  }
+
+  async function flushDrillQueue(): Promise<void> {
+    if (drillFlushing || drillQueue.length === 0 || !drillSessionMode) {
+      return;
+    }
+    drillFlushing = true;
+    try {
+      if (!drillSessionId) {
+        drillSessionId = crypto.randomUUID();
+      }
+      if (!drillSessionCreated) {
+        await postSession(
+          ablationSessionPayload(
+            drillSessionId,
+            drillSessionMode,
+            runtime,
+            {
+              width: viewport?.clientWidth ?? 0,
+              height: viewport?.clientHeight ?? 0,
+            },
+            recordSource,
+            practiceSeed,
+          ),
+        );
+        drillSessionCreated = true;
+      }
+      while (drillQueue.length > 0) {
+        await postPracticeTrial(drillSessionId, drillQueue[0]);
+        drillQueue = dequeuePracticeTrial(drillQueue);
+      }
+      persistFailed = false;
+      persistNote =
+        drillSessionMode === "radial_training"
+          ? "径向专项记录已追加，不计入盲测达标率。"
+          : "角度专项记录已追加，不计入盲测达标率。";
+    } catch {
+      persistFailed = true;
+      persistNote = "专项入库失败，当场分析结果仍保留，可重试。";
+    } finally {
+      drillFlushing = false;
+      render();
+    }
   }
 
   function enqueueConfirmedPracticeTrial(

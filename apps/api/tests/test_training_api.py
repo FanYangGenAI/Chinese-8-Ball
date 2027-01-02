@@ -202,6 +202,24 @@ def test_practice_append_does_not_change_blind_accuracy(client: TestClient) -> N
     assert blind_read["trialCount"] == 10
 
 
+def test_ablation_sessions_accept_appended_trials(client: TestClient) -> None:
+    for mode in ("radial_training", "angular_training"):
+        session_id = str(uuid4())
+        payload = practice_session_payload(session_id)
+        payload["mode"] = mode
+        created = client.post("/api/training-sessions", json=payload)
+        assert created.status_code == 200
+        appended = client.post(
+            f"/api/training-sessions/{session_id}/trials",
+            json=trial_payload(session_id, 0, 3),
+        )
+        assert appended.status_code == 200
+        body = appended.json()
+        assert body["mode"] == mode
+        assert body["trialCount"] == 1
+        assert body["accuracy10mm"] is None
+
+
 def test_accepts_legacy_schema_without_new_fields(client: TestClient) -> None:
     session_id = str(uuid4())
     payload = session_payload(session_id, [4, 8, 12, 3, 9, 11, 6, 20, 7, 2])

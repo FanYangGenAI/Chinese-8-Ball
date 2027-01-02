@@ -16,7 +16,10 @@ export type OverlayState = {
   showBlindMarker: boolean;
   showTrueGhost: boolean;
   showHelpers: boolean;
+  showPottingGuide: boolean;
+  showDistanceCircle: boolean;
   showTargetPocket: boolean;
+  ballDiameterMm: number;
 };
 
 export type TrainingOverlays = {
@@ -73,6 +76,8 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
   );
 
   const pottingLine = makeLine("#f0d48a");
+  const pottingGuide = makeLine("#f0d48a");
+  const distanceCircle = makeCircle("#9fd4b4");
   const trueAimLine = makeLine("#ff9a1f");
   const estimateAimLine = makeLine("#1eb6ff");
   const errorLine = makeLine("#ff8f8f");
@@ -103,6 +108,8 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
     trueGhost,
     marker,
     pottingLine,
+    pottingGuide,
+    distanceCircle,
     trueAimLine,
     estimateAimLine,
     errorLine,
@@ -142,6 +149,25 @@ export function createTrainingOverlays(ballRadiusMm: number): TrainingOverlays {
         state.object,
         state.pocketAim,
         ballCenterZMm + 1,
+      );
+      const reverseEnd = reverseGuideEnd(
+        state.object,
+        state.pocketAim,
+        state.ballDiameterMm,
+      );
+      setLine(
+        pottingGuide,
+        state.showPottingGuide && !helpers,
+        state.pocketAim,
+        reverseEnd,
+        ballCenterZMm + 1,
+      );
+      setCircle(
+        distanceCircle,
+        state.showDistanceCircle,
+        state.object,
+        state.ballDiameterMm,
+        ballCenterZMm + 1.2,
       );
       setLine(
         trueAimLine,
@@ -214,6 +240,47 @@ function makeLine(color: string): THREE.Line {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
   return new THREE.Line(geometry, new THREE.LineBasicMaterial({ color }));
+}
+
+function makeCircle(color: string): THREE.LineLoop {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(new Float32Array(64 * 3), 3),
+  );
+  return new THREE.LineLoop(geometry, new THREE.LineBasicMaterial({ color }));
+}
+
+function reverseGuideEnd(object: Vec2, pocketAim: Vec2, diameterMm: number): Vec2 {
+  const dx = object.x - pocketAim.x;
+  const dy = object.y - pocketAim.y;
+  const mag = Math.hypot(dx, dy) || 1;
+  const extend = diameterMm * 2.4;
+  return {
+    x: object.x + (dx / mag) * extend,
+    y: object.y + (dy / mag) * extend,
+  };
+}
+
+function setCircle(
+  line: THREE.LineLoop,
+  visible: boolean,
+  center: Vec2,
+  radiusMm: number,
+  z: number,
+): void {
+  line.visible = visible;
+  const positions = line.geometry.getAttribute("position") as THREE.BufferAttribute;
+  for (let index = 0; index < 64; index += 1) {
+    const angle = (index / 64) * Math.PI * 2;
+    positions.setXYZ(
+      index,
+      center.x + Math.cos(angle) * radiusMm,
+      center.y + Math.sin(angle) * radiusMm,
+      z,
+    );
+  }
+  positions.needsUpdate = true;
 }
 
 function setLine(
