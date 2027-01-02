@@ -164,6 +164,7 @@ export function startTrainingApp(): void {
   let motorIndex = 0;
   let motorSessionId: string | null = null;
   let selectedMarkerStyle: MarkerStyle = loadMarkerStyle();
+  let panelCollapsed = false;
 
   const tableScene = createTableScene(runtime);
   const overlays = createTrainingOverlays(runtime.table.ballRadiusMm);
@@ -173,10 +174,13 @@ export function startTrainingApp(): void {
   app.innerHTML = `
     <div class="shell">
       <aside class="panel">
-        <h1>假想球训练</h1>
+        <div class="panel-head">
+          <h1>假想球训练</h1>
+          <button id="collapse-panel" type="button">收起</button>
+        </div>
         <p class="status" id="status"></p>
         <p class="place-flag" id="place-flag">可放置：关闭</p>
-        <div class="actions">
+        <div class="modes">
           <button id="mode-practice" type="button" class="active">练习模式</button>
           <button id="mode-radial" type="button">径向专项</button>
           <button id="mode-angular" type="button">角度专项</button>
@@ -184,20 +188,20 @@ export function startTrainingApp(): void {
           <button id="mode-motor" type="button">操作基线</button>
         </div>
         <p class="setup-label" id="marker-label">放置标记</p>
-        <div class="actions" id="marker-actions">
+        <div class="marker-actions" id="marker-actions">
           <button id="marker-ghost" type="button">假想球</button>
           <button id="marker-cross" type="button">进球点</button>
         </div>
-        <div class="actions" id="setup-actions">
-          <button id="draw-near" type="button">近台抽题</button>
-          <button id="draw-mid" type="button">中台抽题</button>
-          <button id="draw-far" type="button">远台抽题</button>
+        <div class="setup-actions" id="setup-actions">
+          <button id="draw-near" type="button">近台</button>
+          <button id="draw-mid" type="button">中台</button>
+          <button id="draw-far" type="button">远台</button>
         </div>
         <p class="setup-label" id="pocket-label">目标袋口</p>
         <div class="pockets" id="pockets"></div>
         <p class="setup-label" id="preset-label">专项球型</p>
         <div class="presets" id="presets"></div>
-        <div class="actions">
+        <div class="actions" id="trial-actions">
           <button id="start-trial" type="button">开始作答</button>
           <button id="start-blind" type="button">开始十次盲测</button>
           <button id="start-motor" type="button">开始操作基线</button>
@@ -212,11 +216,34 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。放置标记可在假想球和进球点之间选择，练习、盲测、操作基线和两个专项都共用这一选择。径向专项作答时给出进球线，估计点只能沿进球线移动。角度专项作答时给出一个球径圆周，估计点只能沿圆周移动，进球线等到确认后再显示。专项成绩单独入库，不计入盲测达标率。操作基线会显示可见目标点，结果单独入库。操作基线进行中可点“退出基线”或切回练习模式。盲测中途刷新视为本场作废。</p>
-        <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
-        <pre class="meta" id="meta"></pre>
+        <details class="hint-box">
+          <summary>操作说明</summary>
+          <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。放置标记可在假想球和进球点之间选择，练习、盲测、操作基线和两个专项都共用这一选择。径向专项作答时给出进球线，估计点只能沿进球线移动。角度专项作答时给出一个球径圆周，估计点只能沿圆周移动，进球线等到确认后再显示。专项成绩单独入库，不计入盲测达标率。操作基线会显示可见目标点，结果单独入库。操作基线进行中可点“退出基线”或切回练习模式。盲测中途刷新视为本场作废。开始作答后侧栏会收起，可点“菜单”再打开。</p>
+          <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
+          <pre class="meta" id="meta"></pre>
+        </details>
       </aside>
-      <div class="viewport" id="viewport"></div>
+      <div class="viewport" id="viewport">
+        <div class="play-hud" id="play-hud" hidden>
+          <div class="play-hud-bar">
+            <button id="expand-panel" type="button">菜单</button>
+            <p class="status" id="hud-status"></p>
+            <p class="place-flag" id="hud-place">可放置：关闭</p>
+          </div>
+          <div class="play-hud-actions">
+            <button id="hud-start-trial" type="button">开始作答</button>
+            <button id="hud-start-blind" type="button">开始十次盲测</button>
+            <button id="hud-start-motor" type="button">开始操作基线</button>
+            <button id="hud-snap-address" type="button">回到入位</button>
+            <button id="hud-confirm" type="button">确认估计点</button>
+            <button id="hud-review-top" type="button">复位俯视</button>
+            <button id="hud-next-trial" type="button">下一题</button>
+            <button id="hud-retry-persist" type="button">重试入库</button>
+          </div>
+          <div class="errors" id="hud-errors"></div>
+          <div class="summary" id="hud-summary"></div>
+        </div>
+      </div>
     </div>
   `;
 
@@ -432,6 +459,7 @@ export function startTrainingApp(): void {
         if (phase === "reveal") {
           phase = "blind-summary";
           statusNote = "十次盲测已完成。成绩含鼠标和方向键操作误差。";
+          setPanelCollapsed(false);
           render();
           return;
         }
@@ -457,6 +485,20 @@ export function startTrainingApp(): void {
       }
       resetToSetup(sessionMode === "radial" || sessionMode === "angular" ? sessionMode : "practice");
     });
+    document.querySelector("#collapse-panel")?.addEventListener("click", () => {
+      setPanelCollapsed(true);
+    });
+    document.querySelector("#expand-panel")?.addEventListener("click", () => {
+      setPanelCollapsed(false);
+    });
+    bindHudButton("#hud-start-trial", "#start-trial");
+    bindHudButton("#hud-start-blind", "#start-blind");
+    bindHudButton("#hud-start-motor", "#start-motor");
+    bindHudButton("#hud-snap-address", "#snap-address");
+    bindHudButton("#hud-confirm", "#confirm");
+    bindHudButton("#hud-review-top", "#review-top");
+    bindHudButton("#hud-next-trial", "#next-trial");
+    bindHudButton("#hud-retry-persist", "#retry-persist");
     document.querySelector("#retry-persist")?.addEventListener("click", () => {
       if (sessionMode === "blind" || pendingBlindPayload) {
         void persistBlindSession();
@@ -895,6 +937,7 @@ export function startTrainingApp(): void {
     view = defaultTrainingView(runtime);
     trialTelemetry = new TrialTelemetry(trialStartedAt, view.eyeHeightMm, view.yawDeg);
     statusNote = note;
+    setPanelCollapsed(true);
     render();
   }
 
@@ -934,6 +977,7 @@ export function startTrainingApp(): void {
       }
       blindSummary = summarizeBlindTest(blindRecords);
       phase = "blind-summary";
+      setPanelCollapsed(false);
       estimate = blindRecords[9].estimate;
       view = { ...view, mode: "review", reviewTopDown: false, reviewEye: eye };
       statusNote = "十次盲测已完成。成绩含鼠标和方向键操作误差。";
@@ -1001,6 +1045,7 @@ export function startTrainingApp(): void {
       persistNote = "";
       persistFailed = false;
     }
+    setPanelCollapsed(false);
     renderPockets();
     render();
   }
@@ -1019,6 +1064,7 @@ export function startTrainingApp(): void {
     blindSessionId = null;
     pendingBlindPayload = null;
     clearPendingBlind();
+    setPanelCollapsed(false);
     render();
   }
 
@@ -1040,6 +1086,7 @@ export function startTrainingApp(): void {
     statusNote = "操作基线会显示可见目标点。用与正式作答相同的方式放置并微调 10 次。";
     persistNote = "";
     persistFailed = false;
+    setPanelCollapsed(false);
     render();
   }
 
@@ -1363,11 +1410,25 @@ export function startTrainingApp(): void {
     document.querySelector("#marker-cross")?.classList.toggle("active", markerStyle() === "blind-marker");
     toggleDisabled("#marker-ghost", markerChoiceLocked());
     toggleDisabled("#marker-cross", markerChoiceLocked());
-    setHidden("#start-trial", !layoutSetupMode());
-    setHidden("#start-blind", sessionMode !== "blind");
-    setHidden("#start-motor", sessionMode !== "motor");
-    const setupVisible = layoutSetupMode();
-    const canEditLayout = setupVisible && phase === "setup";
+    setHidden("#start-trial", !layoutSetupMode() || phase !== "setup");
+    setHidden("#start-blind", sessionMode !== "blind" || phase !== "setup");
+    setHidden("#start-motor", sessionMode !== "motor" || phase !== "setup");
+    const setupVisible = layoutSetupMode() && phase === "setup";
+    const canEditLayout = setupVisible;
+    setHidden("#marker-label", phase !== "setup");
+    setHidden("#marker-actions", phase !== "setup");
+    setHidden("#snap-address", phase === "setup");
+    setHidden("#confirm", phase !== "observe");
+    setHidden("#review-top", phase !== "reveal" && phase !== "blind-summary");
+    setHidden(
+      "#next-trial",
+      !(
+        phase === "reveal" ||
+        phase === "blind-summary" ||
+        (sessionMode === "motor" && phase === "observe")
+      ),
+    );
+    setHidden("#retry-persist", !persistFailed);
     setHidden("#setup-actions", !setupVisible);
     setHidden("#pockets", !setupVisible);
     setHidden("#presets", !setupVisible);
@@ -1378,6 +1439,7 @@ export function startTrainingApp(): void {
     });
     renderErrors();
     renderSummary();
+    syncCollapsedHud();
     const meta = document.querySelector("#meta");
     if (meta) {
       const lines = [
@@ -1612,6 +1674,74 @@ export function startTrainingApp(): void {
     }
   }
 
+  function bindHudButton(hudSelector: string, sourceSelector: string): void {
+    document.querySelector(hudSelector)?.addEventListener("click", () => {
+      document.querySelector<HTMLButtonElement>(sourceSelector)?.click();
+    });
+  }
+
+  function setPanelCollapsed(collapsed: boolean): void {
+    panelCollapsed = collapsed;
+    document.querySelector(".shell")?.classList.toggle("panel-collapsed", panelCollapsed);
+    const hud = document.querySelector<HTMLElement>("#play-hud");
+    if (hud) {
+      hud.hidden = !panelCollapsed;
+    }
+    resize();
+  }
+
+  function syncCollapsedHud(): void {
+    const hud = document.querySelector<HTMLElement>("#play-hud");
+    if (hud) {
+      hud.hidden = !panelCollapsed;
+    }
+    document.querySelector(".shell")?.classList.toggle("panel-collapsed", panelCollapsed);
+    setText("#hud-status", document.querySelector("#status")?.textContent ?? "");
+    const place = document.querySelector("#place-flag");
+    const hudPlace = document.querySelector("#hud-place");
+    if (place && hudPlace) {
+      hudPlace.textContent = place.textContent;
+      hudPlace.classList.toggle("ready", place.classList.contains("ready"));
+    }
+    mirrorHudButton("#hud-start-trial", "#start-trial");
+    mirrorHudButton("#hud-start-blind", "#start-blind");
+    mirrorHudButton("#hud-start-motor", "#start-motor");
+    mirrorHudButton("#hud-snap-address", "#snap-address");
+    mirrorHudButton("#hud-confirm", "#confirm");
+    mirrorHudButton("#hud-review-top", "#review-top");
+    mirrorHudButton("#hud-next-trial", "#next-trial");
+    mirrorHudButton("#hud-retry-persist", "#retry-persist");
+    const errors = document.querySelector("#errors");
+    const hudErrors = document.querySelector("#hud-errors");
+    if (errors && hudErrors) {
+      hudErrors.innerHTML = errors.innerHTML;
+    }
+    const summary = document.querySelector("#summary");
+    const hudSummary = document.querySelector("#hud-summary");
+    if (summary && hudSummary) {
+      hudSummary.innerHTML = summary.innerHTML;
+      hudSummary.querySelectorAll("button").forEach((button) => {
+        button.addEventListener("click", () => {
+          const index = button.getAttribute("data-review");
+          summary
+            .querySelector<HTMLButtonElement>(`button[data-review="${index}"]`)
+            ?.click();
+        });
+      });
+    }
+  }
+
+  function mirrorHudButton(hudSelector: string, sourceSelector: string): void {
+    const hudButton = document.querySelector<HTMLButtonElement>(hudSelector);
+    const sourceButton = document.querySelector<HTMLButtonElement>(sourceSelector);
+    if (!hudButton || !sourceButton) {
+      return;
+    }
+    hudButton.hidden = sourceButton.hidden;
+    hudButton.disabled = sourceButton.disabled;
+    hudButton.textContent = sourceButton.textContent;
+  }
+
   function near(point: Vec2, ball: Vec2): boolean {
     return Math.hypot(point.x - ball.x, point.y - ball.y) <= 42;
   }
@@ -1665,6 +1795,7 @@ export function startTrainingApp(): void {
     blindSeed = pending.randomSeed ?? blindSeed;
     sessionMode = "blind";
     phase = "blind-summary";
+    setPanelCollapsed(false);
     persistFailed = true;
     persistNote = "发现未入库的盲测成绩，请重试入库。不会重新计分。";
     statusNote = "已恢复未写入的盲测成绩。入库成功前不能结束本场。";

@@ -20,20 +20,46 @@ body,
 
 .shell {
   display: grid;
-  grid-template-columns: 320px 1fr;
+  grid-template-columns: 300px 1fr;
   height: 100%;
 }
 
+.shell.panel-collapsed {
+  grid-template-columns: 0 1fr;
+}
+
 .panel {
-  padding: 20px 18px;
+  padding: 14px 14px 16px;
   overflow: auto;
   border-right: 1px solid #2c4034;
   background: #141c17;
 }
 
+.shell.panel-collapsed .panel {
+  padding: 0;
+  overflow: hidden;
+  border-right: 0;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.panel-head h1 {
+  margin: 0;
+}
+
+#collapse-panel {
+  padding: 6px 10px;
+}
+
 h1 {
   margin: 0 0 10px;
-  font-size: 1.35rem;
+  font-size: 1.2rem;
 }
 
 .status {
@@ -45,11 +71,21 @@ h1 {
   line-height: 1.4;
 }
 
-.modes {
+.modes,
+.marker-actions,
+.setup-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
+}
+
+.setup-actions {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.setup-actions button {
+  white-space: nowrap;
 }
 
 button,
@@ -113,6 +149,16 @@ label.slider strong,
   font-size: 0.88rem;
 }
 
+.hint-box {
+  margin-top: 8px;
+}
+
+.hint-box summary {
+  cursor: pointer;
+  color: #c7ddd0;
+  margin-bottom: 8px;
+}
+
 .meta {
   white-space: pre-wrap;
   font-family: ui-monospace, Consolas, monospace;
@@ -155,7 +201,7 @@ label.slider strong,
 .actions {
   display: grid;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .place-flag {
@@ -187,7 +233,7 @@ label.slider strong,
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .errors {
@@ -260,15 +306,53 @@ label.slider strong,
   margin-top: 8px;
 }
 
+.play-hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 4;
+  width: min(360px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #2c4034;
+  border-radius: 10px;
+  background: rgba(16, 24, 19, 0.88);
+}
+
+.play-hud-bar {
+  display: grid;
+  gap: 8px;
+}
+
+.play-hud-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.play-hud .status,
+.play-hud .place-flag,
+.play-hud .errors,
+.play-hud .summary {
+  margin-bottom: 8px;
+}
+
 [hidden] {
   display: none !important;
 }
 
 @media (max-width: 860px) {
-  .shell {
+  .shell,
+  .shell.panel-collapsed {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(220px, 42%) minmax(240px, 1fr);
     height: 100%;
+  }
+
+  .shell.panel-collapsed {
+    grid-template-rows: 0 minmax(240px, 1fr);
   }
 
   .panel {
