@@ -53,7 +53,7 @@ import {
   type BlindTrialRecord,
   type ScoreSummary,
 } from "./blind";
-import { DrawLayoutError, drawBandLayout } from "./draw";
+import { DrawLayoutError, drawBandLayout, drawRandomBandLayout } from "./draw";
 import {
   constrainAngularEstimate,
   constrainRadialEstimate,
@@ -405,13 +405,13 @@ export function startTrainingApp(): void {
       if (blindInProgress() || !confirmLeaveMotor()) {
         return;
       }
-      resetToSetup("radial");
+      enterDrillMode("radial");
     });
     document.querySelector("#mode-angular")?.addEventListener("click", () => {
       if (blindInProgress() || !confirmLeaveMotor()) {
         return;
       }
-      resetToSetup("angular");
+      enterDrillMode("angular");
     });
     document.querySelector("#mode-blind")?.addEventListener("click", () => {
       if (blindInProgress() || !confirmLeaveMotor()) {
@@ -483,7 +483,7 @@ export function startTrainingApp(): void {
         resetMotorIdle();
         return;
       }
-      resetToSetup(sessionMode === "radial" || sessionMode === "angular" ? sessionMode : "practice");
+      startNextRandomTrial();
     });
     document.querySelector("#collapse-panel")?.addEventListener("click", () => {
       setPanelCollapsed(true);
@@ -865,6 +865,60 @@ export function startTrainingApp(): void {
     }
     view = defaultTrainingView(runtime);
     render();
+  }
+
+  function enterDrillMode(mode: "radial" | "angular"): void {
+    if (!applyRandomLayout()) {
+      const note = statusNote;
+      resetToSetup(mode);
+      statusNote = note;
+      render();
+      return;
+    }
+    resetToSetup(mode);
+    statusNote =
+      mode === "radial"
+        ? "已随机抽取新题。径向专项作答时会给出进球线，只判断一个球径的远近。"
+        : "已随机抽取新题。角度专项作答时距离固定为一个球径，只判断进球线反向。";
+    renderPockets();
+    render();
+  }
+
+  function startNextRandomTrial(): void {
+    const mode =
+      sessionMode === "radial" || sessionMode === "angular" ? sessionMode : "practice";
+    if (!applyRandomLayout()) {
+      const note = statusNote;
+      resetToSetup(mode);
+      statusNote = note;
+      render();
+      return;
+    }
+    sessionMode = mode;
+    startTrial();
+  }
+
+  function applyRandomLayout(): boolean {
+    try {
+      const drawn = drawRandomBandLayout(runtime, drawSeed);
+      drawSeed += 1;
+      layout = {
+        id: drawn.id,
+        cue: { ...drawn.cue },
+        object: { ...drawn.object },
+        pocketId: drawn.pocketId,
+        distanceBand: drawn.distanceBand,
+        seed: drawn.seed,
+      };
+      currentDrawSeed = drawn.seed;
+      return true;
+    } catch (error) {
+      statusNote =
+        error instanceof DrawLayoutError
+          ? "抽题失败：达到重抽上限，请换一档或改用自由摆球。"
+          : "抽题失败。";
+      return false;
+    }
   }
 
   function startTrial(): void {

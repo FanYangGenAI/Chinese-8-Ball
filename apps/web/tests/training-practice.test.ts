@@ -1,7 +1,7 @@
 import { resolveRuntimeConfig } from "@chinese-8-ball/geometry";
 import { describe, expect, it } from "vitest";
 import { nudgeEstimate, nudgeStepMm } from "../src/interaction/nudge";
-import { DrawLayoutError, drawBandLayout } from "../src/training/draw";
+import { DrawLayoutError, drawBandLayout, drawRandomBandLayout } from "../src/training/draw";
 import {
   DRAW_CUT_CAP_DEG,
   bandContains,
@@ -25,6 +25,25 @@ describe("practice layout, placement, and reveal", () => {
       expect(truth!.cutAngleDeg).toBeLessThanOrEqual(DRAW_CUT_CAP_DEG);
       expect(layoutLegality(runtime, layout).legal).toBe(true);
     }
+  });
+
+  it("draws a new legal random layout when the seed changes", () => {
+    const runtime = resolveRuntimeConfig({});
+    const first = drawRandomBandLayout(runtime, 21);
+    const second = drawRandomBandLayout(runtime, 22);
+    expect(layoutLegality(runtime, first).legal).toBe(true);
+    expect(layoutLegality(runtime, second).legal).toBe(true);
+    expect(
+      first.cue.x !== second.cue.x ||
+        first.cue.y !== second.cue.y ||
+        first.object.x !== second.object.x ||
+        first.object.y !== second.object.y ||
+        first.pocketId !== second.pocketId,
+    ).toBe(true);
+    const firstTruth = layoutTruth(runtime, first, first.distanceBand);
+    const secondTruth = layoutTruth(runtime, second, second.distanceBand);
+    expect(firstTruth).not.toBeNull();
+    expect(secondTruth).not.toBeNull();
   });
 
   it("fails closed when the redraw limit is exhausted", () => {

@@ -30,6 +30,16 @@ export class DrawLayoutError extends Error {
   }
 }
 
+export function drawRandomBandLayout(
+  runtime: RuntimeConfig,
+  seed: number,
+  maxAttempts = 6000,
+): DrawnLayout {
+  const bands = ["near", "mid", "far"] as const;
+  const band = bands[pickIndex(mulberry32(seed), bands.length)];
+  return drawBandLayout(runtime, band, seed, maxAttempts);
+}
+
 export function drawBandLayout(
   runtime: RuntimeConfig,
   band: "near" | "mid" | "far",
