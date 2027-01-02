@@ -117,8 +117,13 @@ describe("radial and angular ablation constraints", () => {
     expect(answering.showHelpers).toBe(false);
     expect(answering.showPottingGuide).toBe(true);
     expect(answering.showDistanceCircle).toBe(false);
-    expect(answering.showEstimateGhost).toBe(false);
-    expect(answering.showBlindMarker).toBe(true);
+    expect(answering.showEstimateGhost).toBe(true);
+    expect(answering.showBlindMarker).toBe(false);
+
+    const radialCross = sceneVisibility("observe", true, "blind-marker", "radial");
+    expect(radialCross.showEstimateGhost).toBe(false);
+    expect(radialCross.showBlindMarker).toBe(true);
+    expect(radialCross.showTrueGhost).toBe(false);
 
     const angular = sceneVisibility("observe", true, "practice-ghost", "angular");
     expect(angular.showTrueGhost).toBe(false);

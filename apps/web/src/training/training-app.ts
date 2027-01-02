@@ -212,7 +212,7 @@ export function startTrainingApp(): void {
         <p class="readout"><span>视线俯仰</span><strong id="pitch-value"></strong></p>
         <div class="errors" id="errors"></div>
         <div class="summary" id="summary"></div>
-        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。放置标记可在假想球和进球点之间选择，练习、盲测和操作基线共用这一选择。径向专项作答时固定使用进球点，并给出进球线，估计点只能沿进球线移动。角度专项作答时给出一个球径圆周，估计点只能沿圆周移动，进球线等到确认后再显示。专项成绩单独入库，不计入盲测达标率。操作基线会显示可见目标点，结果单独入库。操作基线进行中可点“退出基线”或切回练习模式。盲测中途刷新视为本场作废。</p>
+        <p class="hint">布置阶段可拖动白球和目标球，也可点击袋口或左侧按钮选择目标袋口。左键绕台，滚轮调整站距。站到母球后方后再向前滚轮，可以沿击球线靠近。未放置估计点时，W / 上键升高眼高，S / 下键蹲下降低眼高，A / D 或左右键左右转看。回到击球线附近后，左键粗放估计点；已放置时用 WASD 或上下左右键按 1 mm 微调，Shift 为 5 mm。“回到入位”只作辅助吸附。揭晓后复位俯视可用滚轮或 W / S 靠近远离，拖动或 A / D 平移。点“回到入位”或按 ESC 回到确认时的入位角度。盲测进行中不能直接清场；成绩未入库前不能结束本场。放置标记可在假想球和进球点之间选择，练习、盲测、操作基线和两个专项都共用这一选择。径向专项作答时给出进球线，估计点只能沿进球线移动。角度专项作答时给出一个球径圆周，估计点只能沿圆周移动，进球线等到确认后再显示。专项成绩单独入库，不计入盲测达标率。操作基线会显示可见目标点，结果单独入库。操作基线进行中可点“退出基线”或切回练习模式。盲测中途刷新视为本场作废。</p>
         <p class="hint"><a href="?dev=1">袋口几何核对入口</a></p>
         <pre class="meta" id="meta"></pre>
       </aside>
@@ -267,13 +267,6 @@ export function startTrainingApp(): void {
       return sessionMode;
     }
     return "none";
-  }
-
-  function answeringMarkerStyle(): MarkerStyle {
-    if (sessionMode === "radial") {
-      return "blind-marker";
-    }
-    return markerStyle();
   }
 
   function currentDrillTruth() {
@@ -1249,7 +1242,7 @@ export function startTrainingApp(): void {
     const visibility = sceneVisibility(
       phase,
       Boolean(estimate),
-      answeringMarkerStyle(),
+      markerStyle(),
       drillKind(),
     );
     const showMotorTarget = sessionMode === "motor" && phase === "observe";
@@ -1434,7 +1427,7 @@ export function startTrainingApp(): void {
     const visibility = sceneVisibility(
       phase,
       Boolean(estimate),
-      answeringMarkerStyle(),
+      markerStyle(),
       drillKind(),
     );
     if (!visibility.showErrors || !estimate) {
@@ -1778,7 +1771,7 @@ export function startTrainingApp(): void {
         addressEye: eye,
         extras: {
           ...extras,
-          markerStyle: answeringMarkerStyle(),
+          markerStyle: markerStyle(),
         },
       }),
     );
